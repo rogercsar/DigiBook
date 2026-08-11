@@ -8,8 +8,13 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 function getLocalStore<T>(key: string, initial: T): T {
   try {
-    const item = localStorage.getItem(`dibook_${key}`);
-    return item ? JSON.parse(item) : initial;
+    const item = localStorage.getItem(`dibook_${key}`) || localStorage.getItem(`digibook_${key}`);
+    if (item) {
+      // Auto migrate key from digibook_ to dibook_
+      localStorage.setItem(`dibook_${key}`, item);
+      return JSON.parse(item);
+    }
+    return initial;
   } catch {
     return initial;
   }
@@ -18,6 +23,7 @@ function getLocalStore<T>(key: string, initial: T): T {
 function setLocalStore<T>(key: string, value: T) {
   try {
     localStorage.setItem(`dibook_${key}`, JSON.stringify(value));
+    localStorage.setItem(`digibook_${key}`, JSON.stringify(value));
   } catch (err) {
     console.error('Error saving local storage:', err);
   }
@@ -179,6 +185,7 @@ export const apiService = {
       await supabase.auth.signOut();
     } catch {}
     localStorage.removeItem('dibook_current_user');
+    localStorage.removeItem('digibook_current_user');
   },
 
   // UPLOAD FILE (PDF OR AVATAR) TO SUPABASE BUCKET
@@ -233,12 +240,26 @@ export const apiService = {
     );
 
     const bookMap = new Map<string, Book>();
+
+    // Add local books first
     for (const b of localBooks) {
       bookMap.set(b.id, b);
     }
+
+    // Merge Supabase books
     for (const b of supabaseBooks) {
       if (!['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id)) {
         bookMap.set(b.id, b);
+      }
+    }
+
+    // Sync any local-only books back to Supabase if DB was reset
+    if (supabaseBooks.length >= 0) {
+      const supabaseIds = new Set(supabaseBooks.map((b) => b.id));
+      for (const b of localBooks) {
+        if (!supabaseIds.has(b.id)) {
+          void supabase.from('books').insert([b]);
+        }
       }
     }
 
@@ -265,7 +286,7 @@ export const apiService = {
     );
     setLocalStore('books', [newBook, ...localBooks]);
 
-    // Also register category
+    // Register category
     if (bookData.category) {
       await this.addCategory(bookData.category);
     }
