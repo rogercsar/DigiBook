@@ -62,6 +62,32 @@ export interface ReadingGoal {
   created_at: string;
 }
 
+export interface BookHighlight {
+  id: string;
+  user_id: string;
+  book_id: string;
+  page_number: number;
+  selected_text: string;
+  color?: string;
+  created_at: string;
+}
+
+export interface BookNote {
+  id: string;
+  user_id: string;
+  book_id: string;
+  page_number: number;
+  note_text: string;
+  created_at: string;
+}
+
+export interface ReadingStreak {
+  currentStreak: number;
+  longestStreak: number;
+  lastReadDate?: string;
+  totalActiveDays: number;
+}
+
 export interface BookChunk {
   id: string;
   book_id: string;
@@ -82,6 +108,8 @@ export interface ChatMessage {
   text: string;
   timestamp: string;
   citations?: ChatCitation[];
+  isAuthorMode?: boolean;
+  authorName?: string;
 }
 
 export interface DashboardStats {
@@ -91,4 +119,5 @@ export interface DashboardStats {
   booksReadThisWeek: number;
   booksReadThisMonth: number;
   totalRegisteredUsers: number;
+  streak?: ReadingStreak;
 }

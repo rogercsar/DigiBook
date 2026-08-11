@@ -4,6 +4,8 @@
 -- ==========================================
 
 -- 1. DROP EXISTING TABLES & POLICIES WITH CASCADE
+DROP TABLE IF EXISTS public.book_notes CASCADE;
+DROP TABLE IF EXISTS public.book_highlights CASCADE;
 DROP TABLE IF EXISTS public.reading_goals CASCADE;
 DROP TABLE IF EXISTS public.reading_logs CASCADE;
 DROP TABLE IF EXISTS public.reading_progress CASCADE;
@@ -81,47 +83,73 @@ CREATE TABLE public.reading_goals (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 8. ENABLE ROW LEVEL SECURITY & POLICIES
+-- 8. BOOK HIGHLIGHTS TABLE (DESTAQUES / GRIFOS)
+CREATE TABLE public.book_highlights (
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
+  page_number INTEGER NOT NULL,
+  selected_text TEXT NOT NULL,
+  color TEXT DEFAULT 'amber',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 9. BOOK NOTES TABLE (NOTAS DE LEITURA)
+CREATE TABLE public.book_notes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
+  page_number INTEGER NOT NULL,
+  note_text TEXT NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 10. ENABLE ROW LEVEL SECURITY & POLICIES
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.books ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reading_progress ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reading_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.book_chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reading_goals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.book_highlights ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.book_notes ENABLE ROW LEVEL SECURITY;
 
--- POLICIES FOR PROFILES
-CREATE POLICY "Public profiles are viewable by everyone" ON public.profiles FOR SELECT USING (true);
-CREATE POLICY "Users can insert profiles" ON public.profiles FOR INSERT WITH CHECK (true);
-CREATE POLICY "Users can update profiles" ON public.profiles FOR UPDATE USING (true);
+-- POLICIES
+CREATE POLICY "Public profiles viewable" ON public.profiles FOR SELECT USING (true);
+CREATE POLICY "Profiles insertable" ON public.profiles FOR INSERT WITH CHECK (true);
+CREATE POLICY "Profiles updatable" ON public.profiles FOR UPDATE USING (true);
 
--- POLICIES FOR BOOKS
 CREATE POLICY "Books viewable by everyone" ON public.books FOR SELECT USING (true);
 CREATE POLICY "Books insertable by everyone" ON public.books FOR INSERT WITH CHECK (true);
 CREATE POLICY "Books updatable by everyone" ON public.books FOR UPDATE USING (true);
 CREATE POLICY "Books deletable by everyone" ON public.books FOR DELETE USING (true);
 
--- POLICIES FOR READING PROGRESS
-CREATE POLICY "Progress viewable by everyone" ON public.reading_progress FOR SELECT USING (true);
-CREATE POLICY "Progress insertable by everyone" ON public.reading_progress FOR INSERT WITH CHECK (true);
-CREATE POLICY "Progress updatable by everyone" ON public.reading_progress FOR UPDATE USING (true);
-CREATE POLICY "Progress deletable by everyone" ON public.reading_progress FOR DELETE USING (true);
+CREATE POLICY "Progress viewable" ON public.reading_progress FOR SELECT USING (true);
+CREATE POLICY "Progress insertable" ON public.reading_progress FOR INSERT WITH CHECK (true);
+CREATE POLICY "Progress updatable" ON public.reading_progress FOR UPDATE USING (true);
+CREATE POLICY "Progress deletable" ON public.reading_progress FOR DELETE USING (true);
 
--- POLICIES FOR READING LOGS
-CREATE POLICY "Logs viewable by everyone" ON public.reading_logs FOR SELECT USING (true);
-CREATE POLICY "Logs insertable by everyone" ON public.reading_logs FOR INSERT WITH CHECK (true);
+CREATE POLICY "Logs viewable" ON public.reading_logs FOR SELECT USING (true);
+CREATE POLICY "Logs insertable" ON public.reading_logs FOR INSERT WITH CHECK (true);
 
--- POLICIES FOR BOOK CHUNKS
-CREATE POLICY "Chunks viewable by everyone" ON public.book_chunks FOR SELECT USING (true);
-CREATE POLICY "Chunks insertable by everyone" ON public.book_chunks FOR INSERT WITH CHECK (true);
-CREATE POLICY "Chunks deletable by everyone" ON public.book_chunks FOR DELETE USING (true);
+CREATE POLICY "Chunks viewable" ON public.book_chunks FOR SELECT USING (true);
+CREATE POLICY "Chunks insertable" ON public.book_chunks FOR INSERT WITH CHECK (true);
+CREATE POLICY "Chunks deletable" ON public.book_chunks FOR DELETE USING (true);
 
--- POLICIES FOR READING GOALS
-CREATE POLICY "Goals viewable by everyone" ON public.reading_goals FOR SELECT USING (true);
-CREATE POLICY "Goals insertable by everyone" ON public.reading_goals FOR INSERT WITH CHECK (true);
-CREATE POLICY "Goals updatable by everyone" ON public.reading_goals FOR UPDATE USING (true);
-CREATE POLICY "Goals deletable by everyone" ON public.reading_goals FOR DELETE USING (true);
+CREATE POLICY "Goals viewable" ON public.reading_goals FOR SELECT USING (true);
+CREATE POLICY "Goals insertable" ON public.reading_goals FOR INSERT WITH CHECK (true);
+CREATE POLICY "Goals updatable" ON public.reading_goals FOR UPDATE USING (true);
+CREATE POLICY "Goals deletable" ON public.reading_goals FOR DELETE USING (true);
 
--- 9. STORAGE BUCKET CONFIGURATION FOR BOOKS & COVERS
+CREATE POLICY "Highlights viewable" ON public.book_highlights FOR SELECT USING (true);
+CREATE POLICY "Highlights insertable" ON public.book_highlights FOR INSERT WITH CHECK (true);
+CREATE POLICY "Highlights deletable" ON public.book_highlights FOR DELETE USING (true);
+
+CREATE POLICY "Notes viewable" ON public.book_notes FOR SELECT USING (true);
+CREATE POLICY "Notes insertable" ON public.book_notes FOR INSERT WITH CHECK (true);
+CREATE POLICY "Notes deletable" ON public.book_notes FOR DELETE USING (true);
+
+-- STORAGE BUCKET CONFIGURATION FOR BOOKS & COVERS
 INSERT INTO storage.buckets (id, name, public) 
 VALUES ('books-pdf', 'books-pdf', true)
 ON CONFLICT (id) DO NOTHING;

@@ -1,5 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
-import type { Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk, ReadingGoal } from '../types';
+import type { 
+  Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk, 
+  ReadingGoal, BookHighlight, BookNote, ReadingStreak 
+} from '../types';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -23,7 +26,6 @@ function setLocalStore<T>(key: string, value: T) {
     let cleanValue = value;
     if (key === 'books' && Array.isArray(value)) {
       cleanValue = value.map((b: any) => {
-        // Strip huge base64 data URIs from localStorage to prevent QuotaExceededError
         if (b.cover_url && b.cover_url.startsWith('data:image') && b.cover_url.length > 30000) {
           return {
             ...b,
@@ -39,7 +41,7 @@ function setLocalStore<T>(key: string, value: T) {
   }
 }
 
-// Maps JS Book object to clean PostgreSQL columns (filtering out non-column keys like is_public or user_progress)
+// Maps JS Book object to clean PostgreSQL columns
 function toDbBook(book: Partial<Book>) {
   const dbObj: Record<string, any> = {};
   if (book.id !== undefined) dbObj.id = book.id;
@@ -69,7 +71,6 @@ const DEFAULT_CATEGORIES = [
   'Outros',
 ];
 
-// Initial default real books if database and local storage are empty
 const INITIAL_REAL_BOOKS: Book[] = [
   {
     id: 'bk_codigos_milhao',
@@ -101,7 +102,6 @@ const INITIAL_REAL_BOOKS: Book[] = [
   },
 ];
 
-// Clean initial storage from old sample mock books or auto-generated raw timestamp items if present
 const existingLocal = getLocalStore<Book[]>('books', []);
 const cleanedLocal = existingLocal.filter(
   (b) =>
@@ -137,7 +137,7 @@ export const apiService = {
     return this.getCategories();
   },
 
-  // USER / AUTHENTICATION (SUPABASE AUTH)
+  // USER / AUTHENTICATION
   async getCurrentUser(): Promise<UserProfile | null> {
     try {
       const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -196,7 +196,7 @@ export const apiService = {
     });
 
     if (error) {
-      throw new Error(error.message || 'Falha ao criar conta. Tente utilizar outra senha ou e-mail.');
+      throw new Error(error.message || 'Falha ao criar conta.');
     }
 
     const user = data.user;
@@ -254,7 +254,7 @@ export const apiService = {
     localStorage.removeItem('digibook_current_user');
   },
 
-  // UPLOAD FILE (PDF OR AVATAR) TO SUPABASE BUCKET
+  // UPLOAD FILE TO STORAGE
   async uploadFileToStorage(file: File, folder = 'pdfs'): Promise<string> {
     try {
       const fileExt = file.name.split('.').pop() || 'png';
@@ -310,11 +310,9 @@ export const apiService = {
         !/^\d{10,}_/.test(b.title)
     );
 
-    // Deduplicate by ID and by file_url to prevent duplicate cards
     const bookMap = new Map<string, Book>();
     const seenUrls = new Set<string>();
 
-    // 1. Add Supabase DB books first (authoritative)
     for (const b of supabaseBooks) {
       if (!bookMap.has(b.id) && (!b.file_url || !seenUrls.has(b.file_url))) {
         bookMap.set(b.id, b);
@@ -322,7 +320,6 @@ export const apiService = {
       }
     }
 
-    // 2. Add local books if not already in Supabase
     for (const b of localBooks) {
       if (!bookMap.has(b.id) && (!b.file_url || !seenUrls.has(b.file_url))) {
         bookMap.set(b.id, b);
@@ -330,7 +327,6 @@ export const apiService = {
       }
     }
 
-    // 3. Fallback to default real books if no books at all
     if (bookMap.size === 0) {
       for (const b of INITIAL_REAL_BOOKS) {
         bookMap.set(b.id, b);
@@ -364,7 +360,6 @@ export const apiService = {
     );
     setLocalStore('books', [newBook, ...localBooks]);
 
-    // Register category
     if (bookData.category) {
       await this.addCategory(bookData.category);
     }
@@ -430,6 +425,8 @@ export const apiService = {
     setLocalStore('chunks', localChunks.filter((c) => c.book_id !== id));
 
     try {
+      await supabase.from('book_highlights').delete().eq('book_id', id);
+      await supabase.from('book_notes').delete().eq('book_id', id);
       await supabase.from('book_chunks').delete().eq('book_id', id);
       await supabase.from('reading_progress').delete().eq('book_id', id);
       await supabase.from('reading_logs').delete().eq('book_id', id);
@@ -513,6 +510,199 @@ export const apiService = {
     } catch {}
   },
 
+  // HIGHLIGHTS (DESTAQUES DE LEITURA)
+  async getHighlights(bookId: string, userId: string): Promise<BookHighlight[]> {
+    let dbHL: BookHighlight[] = [];
+    try {
+      const { data } = await supabase
+        .from('book_highlights')
+        .select('*')
+        .eq('book_id', bookId)
+        .eq('user_id', userId)
+        .order('page_number', { ascending: true });
+      if (data) dbHL = data;
+    } catch {}
+
+    const localHL = getLocalStore<BookHighlight[]>('highlights', []).filter(
+      (h) => h.book_id === bookId && h.user_id === userId
+    );
+
+    const hlMap = new Map<string, BookHighlight>();
+    for (const h of localHL) hlMap.set(h.id, h);
+    for (const h of dbHL) hlMap.set(h.id, h);
+
+    return Array.from(hlMap.values()).sort((a, b) => a.page_number - b.page_number);
+  },
+
+  async addHighlight(
+    userId: string,
+    bookId: string,
+    pageNumber: number,
+    selectedText: string,
+    color = 'amber'
+  ): Promise<BookHighlight> {
+    const newHL: BookHighlight = {
+      id: 'hl_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+      user_id: userId,
+      book_id: bookId,
+      page_number: pageNumber,
+      selected_text: selectedText,
+      color,
+      created_at: new Date().toISOString(),
+    };
+
+    const localHL = getLocalStore<BookHighlight[]>('highlights', []);
+    setLocalStore('highlights', [newHL, ...localHL]);
+
+    try {
+      await supabase.from('book_highlights').insert([newHL]);
+    } catch {}
+
+    return newHL;
+  },
+
+  async deleteHighlight(id: string): Promise<void> {
+    const localHL = getLocalStore<BookHighlight[]>('highlights', []);
+    setLocalStore('highlights', localHL.filter((h) => h.id !== id));
+
+    try {
+      await supabase.from('book_highlights').delete().eq('id', id);
+    } catch {}
+  },
+
+  // NOTES (NOTAS DE LEITURA)
+  async getNotes(bookId: string, userId: string): Promise<BookNote[]> {
+    let dbNotes: BookNote[] = [];
+    try {
+      const { data } = await supabase
+        .from('book_notes')
+        .select('*')
+        .eq('book_id', bookId)
+        .eq('user_id', userId)
+        .order('page_number', { ascending: true });
+      if (data) dbNotes = data;
+    } catch {}
+
+    const localNotes = getLocalStore<BookNote[]>('notes', []).filter(
+      (n) => n.book_id === bookId && n.user_id === userId
+    );
+
+    const noteMap = new Map<string, BookNote>();
+    for (const n of localNotes) noteMap.set(n.id, n);
+    for (const n of dbNotes) noteMap.set(n.id, n);
+
+    return Array.from(noteMap.values()).sort((a, b) => a.page_number - b.page_number);
+  },
+
+  async addNote(
+    userId: string,
+    bookId: string,
+    pageNumber: number,
+    noteText: string
+  ): Promise<BookNote> {
+    const newNote: BookNote = {
+      id: 'nt_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+      user_id: userId,
+      book_id: bookId,
+      page_number: pageNumber,
+      note_text: noteText,
+      created_at: new Date().toISOString(),
+    };
+
+    const localNotes = getLocalStore<BookNote[]>('notes', []);
+    setLocalStore('notes', [newNote, ...localNotes]);
+
+    try {
+      await supabase.from('book_notes').insert([newNote]);
+    } catch {}
+
+    return newNote;
+  },
+
+  async deleteNote(id: string): Promise<void> {
+    const localNotes = getLocalStore<BookNote[]>('notes', []);
+    setLocalStore('notes', localNotes.filter((n) => n.id !== id));
+
+    try {
+      await supabase.from('book_notes').delete().eq('id', id);
+    } catch {}
+  },
+
+  // READING STREAKS (TRILHA DE HÁBITOS 🔥)
+  async calculateReadingStreak(userId: string): Promise<ReadingStreak> {
+    const localLogs = getLocalStore<ReadingLog[]>('logs', []).filter((l) => l.user_id === userId);
+    let dbLogs: ReadingLog[] = [];
+    try {
+      const { data } = await supabase.from('reading_logs').select('read_date').eq('user_id', userId);
+      if (data) dbLogs = data as any;
+    } catch {}
+
+    const datesSet = new Set<string>();
+    for (const l of localLogs) if (l.read_date) datesSet.add(l.read_date);
+    for (const l of dbLogs) if (l.read_date) datesSet.add(l.read_date);
+
+    const sortedDates = Array.from(datesSet).sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+
+    if (sortedDates.length === 0) {
+      return { currentStreak: 0, longestStreak: 0, totalActiveDays: 0 };
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const yesterdayDate = new Date();
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterdayStr = yesterdayDate.toISOString().split('T')[0];
+
+    let currentStreak = 0;
+    let checkDate = new Date();
+
+    // Check if user read today or yesterday to start streak count
+    if (!datesSet.has(todayStr) && !datesSet.has(yesterdayStr)) {
+      currentStreak = 0;
+    } else {
+      if (!datesSet.has(todayStr)) {
+        checkDate.setDate(checkDate.getDate() - 1);
+      }
+
+      while (true) {
+        const dateString = checkDate.toISOString().split('T')[0];
+        if (datesSet.has(dateString)) {
+          currentStreak++;
+          checkDate.setDate(checkDate.getDate() - 1);
+        } else {
+          break;
+        }
+      }
+    }
+
+    // Longest streak calculation
+    let longestStreak = currentStreak;
+    let tempStreak = 0;
+    const allAscending = Array.from(datesSet).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+
+    for (let i = 0; i < allAscending.length; i++) {
+      if (i === 0) {
+        tempStreak = 1;
+      } else {
+        const prev = new Date(allAscending[i - 1]);
+        const curr = new Date(allAscending[i]);
+        const diffDays = Math.round((curr.getTime() - prev.getTime()) / 86400000);
+        if (diffDays === 1) {
+          tempStreak++;
+        } else {
+          tempStreak = 1;
+        }
+      }
+      if (tempStreak > longestStreak) longestStreak = tempStreak;
+    }
+
+    return {
+      currentStreak,
+      longestStreak,
+      lastReadDate: sortedDates[0],
+      totalActiveDays: datesSet.size,
+    };
+  },
+
   // READING GOALS (METAS DE LEITURA)
   async getReadingGoals(userId: string): Promise<ReadingGoal[]> {
     let dbGoals: ReadingGoal[] = [];
@@ -581,13 +771,11 @@ export const apiService = {
     } catch {}
   },
 
-  // Calculate live progress for a given goal
   async calculateGoalProgress(goal: ReadingGoal, userId: string): Promise<{ current: number; percentage: number; isCompleted: boolean }> {
     const books = await this.getBooks();
     const localLogs = getLocalStore<ReadingLog[]>('logs', []).filter((l) => l.user_id === userId);
     const localProgresses = getLocalStore<ReadingProgress[]>('progress', []).filter((p) => p.user_id === userId);
 
-    // 1. Filter books based on category and book_ids
     let matchingBooks = books;
     if (goal.category && goal.category !== 'Todas') {
       matchingBooks = matchingBooks.filter((b) => b.category === goal.category);
@@ -597,7 +785,6 @@ export const apiService = {
     }
     const matchingBookIds = new Set(matchingBooks.map((b) => b.id));
 
-    // 2. Compute date threshold for timeframe
     const now = new Date();
     let startDate = new Date();
 
@@ -612,38 +799,31 @@ export const apiService = {
     }
 
     const startDateStr = startDate.toISOString().split('T')[0];
-
-    // 3. Compute metric value
     let currentVal = 0;
 
     if (goal.target_type === 'time') {
-      // Sum duration in minutes from logs within timeframe
       const relevantLogs = localLogs.filter(
         (l) => matchingBookIds.has(l.book_id) && l.read_date >= startDateStr
       );
       const totalSeconds = relevantLogs.reduce((acc, log) => acc + (log.duration_seconds || 0), 0);
       currentVal = Math.round(totalSeconds / 60);
 
-      // Fallback: If no logs recorded yet, check overall reading progress
       if (currentVal === 0) {
         const relevantProgresses = localProgresses.filter((p) => matchingBookIds.has(p.book_id));
         const progSeconds = relevantProgresses.reduce((acc, p) => acc + (p.total_time_seconds || 0), 0);
         currentVal = Math.round(progSeconds / 60);
       }
     } else if (goal.target_type === 'pages') {
-      // Sum pages read from logs within timeframe
       const relevantLogs = localLogs.filter(
         (l) => matchingBookIds.has(l.book_id) && l.read_date >= startDateStr
       );
       currentVal = relevantLogs.reduce((acc, log) => acc + (log.pages_read || 0), 0);
 
-      // Fallback: sum current pages from reading progress
       if (currentVal === 0) {
         const relevantProgresses = localProgresses.filter((p) => matchingBookIds.has(p.book_id));
         currentVal = relevantProgresses.reduce((acc, p) => acc + (p.current_page || 1), 0);
       }
     } else if (goal.target_type === 'books') {
-      // Count completed books within timeframe
       const relevantProgresses = localProgresses.filter(
         (p) => matchingBookIds.has(p.book_id) && p.is_completed && new Date(p.last_read_at) >= startDate
       );
@@ -656,7 +836,7 @@ export const apiService = {
     return { current: currentVal, percentage, isCompleted };
   },
 
-  // DASHBOARD STATS CALCULATOR
+  // DASHBOARD STATS CALCULATOR WITH STREAKS
   async getDashboardStats(userId: string): Promise<DashboardStats> {
     const books = await this.getBooks();
     const localProgresses = getLocalStore<ReadingProgress[]>('progress', []);
@@ -699,6 +879,8 @@ export const apiService = {
       if (count) totalUsers = count;
     } catch {}
 
+    const streak = await this.calculateReadingStreak(userId);
+
     return {
       totalBooks,
       totalReadingTimeMinutes,
@@ -706,6 +888,7 @@ export const apiService = {
       booksReadThisWeek,
       booksReadThisMonth,
       totalRegisteredUsers: totalUsers,
+      streak,
     };
   },
 

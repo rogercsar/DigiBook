@@ -2,11 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { 
   ArrowLeft, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Clock, Bot,
-  Maximize, Minimize
+  Maximize, Minimize, Eye, EyeOff, Bookmark, Plus, Trash2, X
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import type { Book, UserProfile } from '../types';
+import type { Book, UserProfile, BookHighlight, BookNote } from '../types';
 import { apiService } from '../lib/supabase';
 import { formatReadingTime } from '../lib/pdfUtils';
 import confetti from 'canvas-confetti';
@@ -32,7 +32,16 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
   const [isCompleted, setIsCompleted] = useState(false);
   const [themeMode, setThemeMode] = useState<'dark' | 'sepia' | 'light'>('dark');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isZenMode, setIsZenMode] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
+
+  // Notes & Highlights Drawer State
+  const [showNotesDrawer, setShowNotesDrawer] = useState(false);
+  const [activeTab, setActiveTab] = useState<'highlights' | 'notes'>('highlights');
+  const [highlights, setHighlights] = useState<BookHighlight[]>([]);
+  const [notes, setNotes] = useState<BookNote[]>([]);
+  const [newNoteInput, setNewNoteInput] = useState('');
+  const [newHighlightInput, setNewHighlightInput] = useState('');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -70,6 +79,9 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
           setIsCompleted(progress.is_completed || false);
         }
 
+        // Fetch highlights and notes
+        loadHighlightsAndNotes(fetchedBook.id, user.id);
+
         // Robust PDF loading via ArrayBuffer
         let loadingTask;
         if (fetchedBook.file_url.startsWith('data:')) {
@@ -104,6 +116,14 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     initReader();
   }, [id, user, navigate]);
 
+  const loadHighlightsAndNotes = async (bId: string, uId: string) => {
+    const fetchedHL = await apiService.getHighlights(bId, uId);
+    setHighlights(fetchedHL);
+
+    const fetchedNotes = await apiService.getNotes(bId, uId);
+    setNotes(fetchedNotes);
+  };
+
   // 2. Active Reading Timer
   useEffect(() => {
     const timer = setInterval(() => {
@@ -113,7 +133,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     return () => clearInterval(timer);
   }, []);
 
-  // 3. Render Page Canvas with maximized rendering size
+  // 3. Render Page Canvas
   useEffect(() => {
     if (!pdfDoc || !canvasRef.current) return;
 
@@ -214,12 +234,16 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     }
   };
 
-  // 5. KEYBOARD NAVIGATION HANDLER (SETA DIREITA/ESQUERDA, PAGEDOWN/PAGEUP, ESPAÇO)
+  // 5. KEYBOARD NAVIGATION & ESCAPE ZEN MODE HANDLER
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore keypresses inside inputs or textareas
       const active = document.activeElement;
       if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || (active as HTMLElement).isContentEditable)) {
+        return;
+      }
+
+      if (e.key === 'Escape' && isZenMode) {
+        setIsZenMode(false);
         return;
       }
 
@@ -234,9 +258,9 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentPage, totalPages]);
+  }, [currentPage, totalPages, isZenMode]);
 
-  // 6. MOBILE TOUCH SWIPE GESTURES (DESLIZAR A TELA)
+  // 6. MOBILE TOUCH SWIPE GESTURES
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 1) {
       touchStartXRef.current = e.touches[0].clientX;
@@ -253,13 +277,10 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     const deltaX = touchStartXRef.current - touchEndX;
     const deltaY = touchStartYRef.current - touchEndY;
 
-    // Check for horizontal swipe gesture (min 40px distance and more horizontal than vertical)
     if (Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY)) {
       if (deltaX > 0) {
-        // Swiped left -> Next Page
         handleNextPage();
       } else {
-        // Swiped right -> Previous Page
         handlePrevPage();
       }
     }
@@ -278,6 +299,26 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     }
   };
 
+  // Add Highlight Handler
+  const handleAddHighlight = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newHighlightInput.trim() || !book || !user) return;
+
+    await apiService.addHighlight(user.id, book.id, currentPage, newHighlightInput.trim());
+    setNewHighlightInput('');
+    loadHighlightsAndNotes(book.id, user.id);
+  };
+
+  // Add Note Handler
+  const handleAddNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newNoteInput.trim() || !book || !user) return;
+
+    await apiService.addNote(user.id, book.id, currentPage, newNoteInput.trim());
+    setNewNoteInput('');
+    loadHighlightsAndNotes(book.id, user.id);
+  };
+
   const bgClasses = {
     dark: 'bg-[#090b0f] text-[#f3f4f6]',
     sepia: 'bg-[#f4ebd0] text-[#433422]',
@@ -292,75 +333,114 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
       className={`min-h-screen flex flex-col justify-between ${bgClasses[themeMode]} transition-colors duration-300 relative select-none`}
     >
       
-      {/* SLEEK CLEAN HEADER */}
-      <header className="sticky top-0 z-50 glass-panel border-b border-white/10 bg-[#090b0f]/90 backdrop-blur-md px-4 sm:px-6 py-2.5 flex items-center justify-between shadow-md">
-        
-        <div className="flex items-center gap-3">
-          <Link
-            to="/books"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-gray-300 hover:text-amber-400 hover:bg-white/5 transition-all"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Biblioteca</span>
-          </Link>
-
-          <div className="h-4 w-px bg-white/10 hidden sm:block" />
-
-          <div className="flex flex-col">
-            <h1 className="font-serif-title text-xs sm:text-sm font-bold text-white line-clamp-1 max-w-[200px] sm:max-w-md">
-              {book?.title || 'Carregando Livro...'}
-            </h1>
-            <span className="text-[10px] text-gray-400 font-light">{book?.author}</span>
-          </div>
-        </div>
-
-        {/* CONTROLS RIGHT */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          
-          {/* Active Timer Pill */}
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 text-xs font-mono">
-            <Clock className="w-3.5 h-3.5 text-indigo-400" />
-            <span>{formatReadingTime(readingSeconds)}</span>
-          </div>
-
-          <Link
-            to={`/chat?bookId=${book?.id}`}
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20 hover:bg-amber-500/20 transition-all"
-          >
-            <Bot className="w-3.5 h-3.5 text-amber-400" />
-            <span>Perguntar à IA</span>
-          </Link>
-
-          {/* Theme Selector */}
-          <div className="flex bg-black/40 p-1 rounded-xl border border-white/10">
-            <button
-              onClick={() => setThemeMode('dark')}
-              className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${themeMode === 'dark' ? 'bg-amber-500 text-black' : 'text-gray-400'}`}
-            >
-              Escuro
-            </button>
-            <button
-              onClick={() => setThemeMode('sepia')}
-              className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${themeMode === 'sepia' ? 'bg-amber-500 text-black' : 'text-gray-400'}`}
-            >
-              Sépia
-            </button>
-          </div>
-
-          {/* Fullscreen Toggle */}
+      {/* 🧘 ZEN MODE OVERLAY BUTTON WHEN ACTIVE */}
+      {isZenMode && (
+        <div className="fixed top-4 right-4 z-[100] animate-fadeIn">
           <button
-            onClick={toggleFullscreen}
-            className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/5 transition-colors hidden sm:block"
-            title="Modo Tela Cheia"
+            onClick={() => setIsZenMode(false)}
+            className="px-4 py-2 rounded-2xl bg-black/80 hover:bg-amber-500 hover:text-black text-amber-300 border border-amber-500/30 backdrop-blur-md text-xs font-bold flex items-center gap-2 shadow-2xl transition-all cursor-pointer"
+            title="Sair do Modo Foco (Esc)"
           >
-            {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+            <EyeOff className="w-4 h-4" />
+            <span>Sair do Modo Foco (Esc)</span>
           </button>
-
         </div>
+      )}
 
-      </header>
+      {/* SLEEK CLEAN HEADER (HIDDEN IN ZEN MODE) */}
+      {!isZenMode && (
+        <header className="sticky top-0 z-50 glass-panel border-b border-white/10 bg-[#090b0f]/90 backdrop-blur-md px-4 sm:px-6 py-2.5 flex items-center justify-between shadow-md">
+          
+          <div className="flex items-center gap-3">
+            <Link
+              to="/books"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-gray-300 hover:text-amber-400 hover:bg-white/5 transition-all"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Biblioteca</span>
+            </Link>
 
-      {/* MAXIMIZED CANVAS PDF VIEWING AREA WITH GESTURE SUPPORT */}
+            <div className="h-4 w-px bg-white/10 hidden sm:block" />
+
+            <div className="flex flex-col">
+              <h1 className="font-serif-title text-xs sm:text-sm font-bold text-white line-clamp-1 max-w-[200px] sm:max-w-md">
+                {book?.title || 'Carregando Livro...'}
+              </h1>
+              <span className="text-[10px] text-gray-400 font-light">{book?.author}</span>
+            </div>
+          </div>
+
+          {/* CONTROLS RIGHT */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            
+            {/* Active Timer Pill */}
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 text-xs font-mono">
+              <Clock className="w-3.5 h-3.5 text-indigo-400" />
+              <span>{formatReadingTime(readingSeconds)}</span>
+            </div>
+
+            {/* Notes & Highlights Drawer Toggle */}
+            <button
+              onClick={() => setShowNotesDrawer(!showNotesDrawer)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition-all cursor-pointer"
+              title="Notas e Destaques Pessoais"
+            >
+              <Bookmark className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden sm:inline">Notas & Destaques</span>
+              {(highlights.length > 0 || notes.length > 0) && (
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              )}
+            </button>
+
+            {/* ZEN MODE TOGGLE BUTTON */}
+            <button
+              onClick={() => setIsZenMode(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/20 transition-all cursor-pointer"
+              title="Ativar Modo Foco (Zen Mode)"
+            >
+              <Eye className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="hidden sm:inline">Modo Foco</span>
+            </button>
+
+            <Link
+              to={`/chat?bookId=${book?.id}`}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 hover:bg-indigo-500/20 transition-all"
+            >
+              <Bot className="w-3.5 h-3.5 text-indigo-400" />
+              <span>IA</span>
+            </Link>
+
+            {/* Theme Selector */}
+            <div className="flex bg-black/40 p-1 rounded-xl border border-white/10">
+              <button
+                onClick={() => setThemeMode('dark')}
+                className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer ${themeMode === 'dark' ? 'bg-amber-500 text-black' : 'text-gray-400'}`}
+              >
+                Escuro
+              </button>
+              <button
+                onClick={() => setThemeMode('sepia')}
+                className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer ${themeMode === 'sepia' ? 'bg-amber-500 text-black' : 'text-gray-400'}`}
+              >
+                Sépia
+              </button>
+            </div>
+
+            {/* Fullscreen Toggle */}
+            <button
+              onClick={toggleFullscreen}
+              className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/5 transition-colors hidden sm:block cursor-pointer"
+              title="Modo Tela Cheia"
+            >
+              {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+            </button>
+
+          </div>
+
+        </header>
+      )}
+
+      {/* MAXIMIZED CANVAS PDF VIEWING AREA */}
       <main className="flex-1 flex flex-col items-center justify-center p-2 sm:p-4 overflow-auto min-h-[calc(100vh-110px)] relative">
         
         {isLoading ? (
@@ -386,72 +466,241 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
 
       </main>
 
-      {/* SLEEK FLOATING FOOTER CONTROL BAR */}
-      <footer className="sticky bottom-2 z-50 max-w-xl mx-auto w-[92%] sm:w-auto glass-panel border border-white/15 bg-[#090b0f]/95 backdrop-blur-xl px-4 sm:px-6 py-2.5 rounded-2xl flex items-center justify-between gap-4 shadow-2xl">
-        
-        {/* ZOOM CONTROLS */}
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setScale((s) => Math.max(0.8, s - 0.2))}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
-            title="Diminuir Zoom"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          <span className="text-xs text-gray-300 font-mono w-10 text-center font-bold">
-            {Math.round(scale * 100)}%
-          </span>
-          <button
-            onClick={() => setScale((s) => Math.min(2.5, s + 0.2))}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
-            title="Aumentar Zoom"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-        </div>
+      {/* 📝 NOTAS E DESTAQUES DRAWER / SIDE PANEL */}
+      {showNotesDrawer && (
+        <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-96 glass-panel bg-[#0c0e14]/95 backdrop-blur-xl border-l border-white/15 p-6 flex flex-col justify-between shadow-2xl animate-fadeIn">
+          
+          <div className="flex flex-col gap-5 overflow-y-auto pr-1">
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <div className="flex items-center gap-2">
+                <Bookmark className="w-5 h-5 text-amber-400" />
+                <h3 className="font-serif-title text-base font-bold text-white">Notas & Destaques</h3>
+              </div>
+              <button
+                onClick={() => setShowNotesDrawer(false)}
+                className="p-1.5 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-        {/* PAGE NAVIGATION SLIDER */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          <button
-            disabled={currentPage <= 1}
-            onClick={handlePrevPage}
-            className="p-2 rounded-xl bg-white/10 text-white hover:bg-amber-500 hover:text-black transition-all disabled:opacity-30 cursor-pointer"
-            title="Página Anterior (Seta Esquerda / Deslizar Direita)"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
+            {/* TAB SELECTOR */}
+            <div className="flex bg-black/40 p-1 rounded-xl border border-white/10">
+              <button
+                onClick={() => setActiveTab('highlights')}
+                className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'highlights' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                📌 Grifos ({highlights.length})
+              </button>
+              <button
+                onClick={() => setActiveTab('notes')}
+                className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'notes' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                📝 Anotações ({notes.length})
+              </button>
+            </div>
 
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-white font-mono">
-            <input
-              type="number"
-              min={1}
-              max={totalPages}
-              value={currentPage}
-              onChange={(e) => {
-                const val = parseInt(e.target.value, 10);
-                if (val >= 1 && val <= totalPages) setCurrentPage(val);
-              }}
-              className="w-10 text-center bg-black/60 border border-white/20 rounded-md py-0.5 text-xs text-amber-400 font-bold focus:outline-none"
-            />
-            <span className="text-gray-400">/ {totalPages}</span>
+            {/* HIGHLIGHTS TAB CONTENT */}
+            {activeTab === 'highlights' && (
+              <div className="flex flex-col gap-4">
+                
+                {/* ADD HIGHLIGHT FORM */}
+                <form onSubmit={handleAddHighlight} className="flex flex-col gap-2 p-3.5 rounded-2xl bg-black/40 border border-white/10">
+                  <span className="text-[11px] font-semibold text-gray-300">Grifar Trecho na Página {currentPage}</span>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Cole ou digite o trecho grifado..."
+                    value={newHighlightInput}
+                    onChange={(e) => setNewHighlightInput(e.target.value)}
+                    className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                  />
+                  <button
+                    type="submit"
+                    className="py-2 bg-amber-500 text-black font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer mt-1 hover:bg-amber-400 transition-all"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Salvar Grifo na Pág. {currentPage}</span>
+                  </button>
+                </form>
+
+                {/* HIGHLIGHTS LIST */}
+                {highlights.length === 0 ? (
+                  <p className="text-xs text-gray-400 italic text-center py-6">Nenhum trecho grifado ainda.</p>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {highlights.map((hl) => (
+                      <div
+                        key={hl.id}
+                        className="p-3.5 rounded-2xl bg-black/30 border border-amber-500/20 flex flex-col gap-2 text-left hover:border-amber-500/40 transition-all"
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-amber-400 font-semibold border-b border-white/5 pb-1">
+                          <button
+                            onClick={() => setCurrentPage(hl.page_number)}
+                            className="hover:underline cursor-pointer flex items-center gap-1"
+                          >
+                            <span>Página {hl.page_number}</span>
+                          </button>
+                          <button
+                            onClick={async () => {
+                              await apiService.deleteHighlight(hl.id);
+                              loadHighlightsAndNotes(book!.id, user!.id);
+                            }}
+                            className="text-gray-400 hover:text-red-400 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <p className="text-xs text-gray-200 italic leading-relaxed font-serif">
+                          "{hl.selected_text}"
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+              </div>
+            )}
+
+            {/* NOTES TAB CONTENT */}
+            {activeTab === 'notes' && (
+              <div className="flex flex-col gap-4">
+                
+                {/* ADD NOTE FORM */}
+                <form onSubmit={handleAddNote} className="flex flex-col gap-2 p-3.5 rounded-2xl bg-black/40 border border-white/10">
+                  <span className="text-[11px] font-semibold text-gray-300">Nova Anotação na Página {currentPage}</span>
+                  <textarea
+                    rows={3}
+                    required
+                    placeholder="Escreva seus insights e anotações sobre esta página..."
+                    value={newNoteInput}
+                    onChange={(e) => setNewNoteInput(e.target.value)}
+                    className="w-full bg-black/60 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                  />
+                  <button
+                    type="submit"
+                    className="py-2 bg-amber-500 text-black font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer mt-1 hover:bg-amber-400 transition-all"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Salvar Nota na Pág. {currentPage}</span>
+                  </button>
+                </form>
+
+                {/* NOTES LIST */}
+                {notes.length === 0 ? (
+                  <p className="text-xs text-gray-400 italic text-center py-6">Nenhuma anotação criada ainda.</p>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {notes.map((nt) => (
+                      <div
+                        key={nt.id}
+                        className="p-3.5 rounded-2xl bg-black/30 border border-indigo-500/20 flex flex-col gap-2 text-left hover:border-indigo-500/40 transition-all"
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-indigo-300 font-semibold border-b border-white/5 pb-1">
+                          <button
+                            onClick={() => setCurrentPage(nt.page_number)}
+                            className="hover:underline cursor-pointer flex items-center gap-1"
+                          >
+                            <span>Página {nt.page_number}</span>
+                          </button>
+                          <button
+                            onClick={async () => {
+                              await apiService.deleteNote(nt.id);
+                              loadHighlightsAndNotes(book!.id, user!.id);
+                            }}
+                            className="text-gray-400 hover:text-red-400 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <p className="text-xs text-gray-200 leading-relaxed">
+                          {nt.note_text}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+              </div>
+            )}
+
           </div>
 
-          <button
-            disabled={currentPage >= totalPages}
-            onClick={handleNextPage}
-            className="p-2 rounded-xl bg-white/10 text-white hover:bg-amber-500 hover:text-black transition-all disabled:opacity-30 cursor-pointer"
-            title="Próxima Página (Seta Direita / Deslizar Esquerda)"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
         </div>
+      )}
 
-        {/* PROGRESS PERCENTAGE PILL */}
-        <div className="hidden sm:flex items-center text-xs font-bold text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/20">
-          <span>{Math.round((currentPage / totalPages) * 100)}%</span>
-        </div>
+      {/* SLEEK FLOATING FOOTER CONTROL BAR (HIDDEN IN ZEN MODE) */}
+      {!isZenMode && (
+        <footer className="sticky bottom-2 z-50 max-w-xl mx-auto w-[92%] sm:w-auto glass-panel border border-white/15 bg-[#090b0f]/95 backdrop-blur-xl px-4 sm:px-6 py-2.5 rounded-2xl flex items-center justify-between gap-4 shadow-2xl">
+          
+          {/* ZOOM CONTROLS */}
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setScale((s) => Math.max(0.8, s - 0.2))}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title="Diminuir Zoom"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <span className="text-xs text-gray-300 font-mono w-10 text-center font-bold">
+              {Math.round(scale * 100)}%
+            </span>
+            <button
+              onClick={() => setScale((s) => Math.min(2.5, s + 0.2))}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title="Aumentar Zoom"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+          </div>
 
-      </footer>
+          {/* PAGE NAVIGATION SLIDER */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              disabled={currentPage <= 1}
+              onClick={handlePrevPage}
+              className="p-2 rounded-xl bg-white/10 text-white hover:bg-amber-500 hover:text-black transition-all disabled:opacity-30 cursor-pointer"
+              title="Página Anterior (Seta Esquerda / Deslizar Direita)"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-white font-mono">
+              <input
+                type="number"
+                min={1}
+                max={totalPages}
+                value={currentPage}
+                onChange={(e) => {
+                  const val = parseInt(e.target.value, 10);
+                  if (val >= 1 && val <= totalPages) setCurrentPage(val);
+                }}
+                className="w-10 text-center bg-black/60 border border-white/20 rounded-md py-0.5 text-xs text-amber-400 font-bold focus:outline-none"
+              />
+              <span className="text-gray-400">/ {totalPages}</span>
+            </div>
+
+            <button
+              disabled={currentPage >= totalPages}
+              onClick={handleNextPage}
+              className="p-2 rounded-xl bg-white/10 text-white hover:bg-amber-500 hover:text-black transition-all disabled:opacity-30 cursor-pointer"
+              title="Próxima Página (Seta Direita / Deslizar Esquerda)"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* PROGRESS PERCENTAGE PILL */}
+          <div className="hidden sm:flex items-center text-xs font-bold text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/20">
+            <span>{Math.round((currentPage / totalPages) * 100)}%</span>
+          </div>
+
+        </footer>
+      )}
 
     </div>
   );

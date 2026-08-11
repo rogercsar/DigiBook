@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Upload, FileText, Sparkles, AlertCircle, Clock, BookOpen, Image as ImageIcon, Plus, Check } from 'lucide-react';
+import { Upload, FileText, Sparkles, AlertCircle, Clock, BookOpen, Image as ImageIcon, Plus, Check, Wand2 } from 'lucide-react';
 import type { BookCategory, UserProfile } from '../types';
 import { parsePDFFile, type ParsedPDF } from '../lib/pdfUtils';
 import { apiService } from '../lib/supabase';
+import { generateAISummaryAndChapters } from '../lib/aiSearch';
 
 interface UploadBookProps {
   user: UserProfile | null;
@@ -24,6 +25,7 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
   const [newCategoryName, setNewCategoryName] = useState('');
 
   const [isParsing, setIsParsing] = useState(false);
+  const [isGeneratingAiSummary, setIsGeneratingAiSummary] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -67,13 +69,27 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
     // Auto-fill title from filename
     const cleanTitle = selectedFile.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' ');
     setTitle(cleanTitle);
+    const defaultAuthor = author.trim() || 'Autor Desconhecido';
 
     // Parse PDF text & pages count with PDF.js local worker
     setIsParsing(true);
     try {
       const parsed = await parsePDFFile(selectedFile);
       setParsedData(parsed);
-      setSummary(parsed.extractedSummary);
+
+      // Auto-generate AI Executive Summary & Chapter Structure
+      setIsGeneratingAiSummary(true);
+      try {
+        const fullExtractedText = parsed.chunks ? parsed.chunks.map((c) => c.content).join(' ') : parsed.rawText;
+        const aiResult = await generateAISummaryAndChapters(fullExtractedText, cleanTitle, defaultAuthor);
+        setSummary(aiResult.summary);
+      } catch (aiErr) {
+        console.warn('Falha na geracao automatica por IA:', aiErr);
+        setSummary(parsed.extractedSummary);
+      } finally {
+        setIsGeneratingAiSummary(false);
+      }
+
     } catch (err) {
       console.warn('Aviso ao extrair texto do PDF:', err);
     } finally {
@@ -108,302 +124,320 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
     }
   };
 
+  // Form Submission
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!file || !title || !user) return;
+    if (!file || !user) {
+      setErrorMsg('Por favor, selecione um arquivo PDF.');
+      return;
+    }
 
     setIsUploading(true);
     setErrorMsg('');
 
     try {
-      // 1. Upload PDF to Supabase Storage Bucket 'books-pdf'
-      const fileUrl = await apiService.uploadPDFToStorage(file);
-      
+      // 1. Upload PDF file directly to Supabase storage bucket 'books-pdf'
+      const pdfPublicUrl = await apiService.uploadPDFToStorage(file);
+
+      // Final cover URL: custom cover uploaded > extracted PDF first page image > fallback
       const finalCoverUrl = customCoverUrl || parsedData?.coverDataUrl || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
 
-      // 2. Insert book record
+      const finalPagesCount = parsedData?.pagesCount || 1;
+      const finalReadTime = Math.max(5, Math.round(finalPagesCount * 1.5));
+
+      // 2. Add Book to Database and local storage
       const newBook = await apiService.addBook({
         user_id: user.id,
-        title,
+        title: title || file.name.replace(/\.pdf$/i, ''),
         author: author || 'Autor Desconhecido',
-        category,
-        description: summary,
-        summary,
-        pages_count: parsedData?.pagesCount || 10,
-        estimated_read_time_min: parsedData?.estimatedReadTimeMin || 20,
-        file_url: fileUrl,
+        category: category,
+        description: summary || 'Sem descrição cadastrada.',
+        summary: summary || 'Sem resumo cadastrado.',
         cover_url: finalCoverUrl,
+        file_url: pdfPublicUrl,
+        pages_count: finalPagesCount,
+        estimated_read_time_min: finalReadTime,
         file_size_bytes: file.size,
         is_public: true,
       });
 
-      // 3. Save text chunks for AI Chat search
+      // 3. Save Chunks for RAG AI Search Algorithm
       if (parsedData?.chunks && parsedData.chunks.length > 0) {
         await apiService.saveBookChunks(newBook.id, parsedData.chunks);
       }
 
-      navigate(`/books/${newBook.id}`);
+      navigate('/books');
     } catch (err: any) {
-      setErrorMsg(err.message || 'Erro ao realizar upload do livro.');
+      console.error('Erro ao cadastrar livro:', err);
+      setErrorMsg(err.message || 'Erro ao realizar o upload do livro. Tente novamente.');
     } finally {
       setIsUploading(false);
     }
   };
 
-  const effectiveCover = customCoverUrl || parsedData?.coverDataUrl;
-
   return (
-    <div className="flex flex-col gap-8 pb-12 max-w-3xl mx-auto">
+    <div className="max-w-4xl mx-auto flex flex-col gap-6 pb-12">
       
-      <div>
-        <h1 className="font-serif-title text-3xl font-bold text-white">Upload de Novo Livro PDF</h1>
-        <p className="text-xs text-gray-400 font-light mt-1">
-          Adicione um novo documento PDF à biblioteca compartilhada. A plataforma irá processar a capa, páginas e o resumo automaticamente para o assistente de IA.
-        </p>
+      {/* HEADER */}
+      <div className="glass-panel p-6 rounded-3xl bg-[#131722] border border-white/10 shadow-xl flex items-center justify-between">
+        <div className="flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-300 p-0.5 shadow-lg shadow-amber-500/20 flex items-center justify-center">
+            <div className="w-full h-full bg-[#0c0e14] rounded-[14px] flex items-center justify-center">
+              <Upload className="w-6 h-6 text-amber-400" />
+            </div>
+          </div>
+          <div>
+            <h1 className="font-serif-title text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+              Fazer Upload de Livro PDF
+            </h1>
+            <p className="text-xs text-gray-400 font-light mt-0.5">
+              Envie arquivos em formato PDF para adicionar à sua biblioteca com indexação IA.
+            </p>
+          </div>
+        </div>
       </div>
 
       {errorMsg && (
-        <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-300 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
+        <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-3">
+          <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* DROPZONE AREA */}
-      {!file ? (
+      {/* FORM & DROPZONE */}
+      <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+        
+        {/* DRAG & DROP ZONE */}
         <div
           onDragOver={handleDragOver}
           onDrop={handleDrop}
-          className="border-2 border-dashed border-white/15 rounded-3xl p-12 glass-panel bg-[#131722]/50 hover:bg-[#131722] hover:border-amber-500/50 transition-all flex flex-col items-center justify-center text-center gap-4 group cursor-pointer"
+          className={`glass-panel p-8 sm:p-12 rounded-3xl bg-[#131722] border-2 border-dashed transition-all flex flex-col items-center justify-center text-center gap-4 cursor-pointer relative overflow-hidden group ${
+            file
+              ? 'border-amber-500/50 bg-amber-500/5'
+              : 'border-white/15 hover:border-amber-500/40 hover:bg-white/[0.02]'
+          }`}
         >
           <input
             type="file"
-            accept=".pdf"
-            onChange={(e) => e.target.files && handleFileDrop(e.target.files[0])}
-            className="hidden"
-            id="pdf-upload"
+            accept="application/pdf"
+            onChange={(e) => e.target.files?.[0] && handleFileDrop(e.target.files[0])}
+            className="absolute inset-0 opacity-0 cursor-pointer z-10"
           />
-          <label htmlFor="pdf-upload" className="cursor-pointer flex flex-col items-center gap-3">
-            <div className="w-16 h-16 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Upload className="w-8 h-8 text-amber-400" />
-            </div>
-            <div>
-              <h3 className="font-serif-title text-lg font-bold text-white">Arraste seu arquivo PDF aqui</h3>
-              <p className="text-xs text-gray-400 font-light mt-1">Ou clique para procurar no seu computador/celular</p>
-            </div>
-            <span className="px-3 py-1 rounded-full text-[10px] font-semibold bg-white/5 text-gray-400 border border-white/10">
-              Formatos aceitos: PDF (máx. 50MB)
-            </span>
-          </label>
-        </div>
-      ) : (
-        /* FILE SELECTED CONFIRMATION CARD */
-        <div className="p-6 rounded-3xl glass-panel bg-[#131722] border border-white/10 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center shrink-0">
-              <FileText className="w-6 h-6 text-amber-400" />
-            </div>
-            <div>
-              <h4 className="font-semibold text-xs text-white line-clamp-1">{file.name}</h4>
-              <span className="text-[10px] text-gray-400 font-light">
-                {(file.size / (1024 * 1024)).toFixed(2)} MB • {isParsing ? 'Processando páginas...' : 'PDF carregado'}
+
+          {!file ? (
+            <>
+              <div className="w-16 h-16 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <FileText className="w-8 h-8" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <h3 className="font-serif-title text-base font-bold text-white">
+                  Arraste e solte seu arquivo PDF aqui
+                </h3>
+                <p className="text-xs text-gray-400 font-light">
+                  ou <span className="text-amber-400 font-semibold underline">clique para selecionar do seu computador</span>
+                </p>
+              </div>
+              <span className="text-[11px] text-gray-400 font-mono">Suporta arquivos PDF de qualquer tamanho</span>
+            </>
+          ) : (
+            <div className="flex items-center gap-4 p-4 rounded-2xl bg-black/40 border border-white/10 w-full max-w-md">
+              <div className="w-12 h-12 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+                <FileText className="w-6 h-6" />
+              </div>
+              <div className="flex flex-col text-left truncate flex-1">
+                <span className="text-xs font-bold text-white truncate">{file.name}</span>
+                <span className="text-[11px] text-gray-400 font-mono">{(file.size / (1024 * 1024)).toFixed(2)} MB</span>
+              </div>
+              <span className="text-xs text-emerald-400 font-semibold bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 shrink-0">
+                PDF Carregado
               </span>
             </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setFile(null);
-              setParsedData(null);
-              setCustomCoverUrl('');
-            }}
-            className="text-xs font-semibold text-gray-400 hover:text-red-400 transition-colors"
-          >
-            Trocar PDF
-          </button>
-        </div>
-      )}
-
-      {/* METADATA FORM */}
-      {file && (
-        <form onSubmit={handleSubmit} className="p-8 rounded-3xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-5">
-          
-          <div className="flex items-center gap-2 text-amber-400 font-semibold text-xs uppercase tracking-wider">
-            <Sparkles className="w-4 h-4" />
-            <span>Informações da Obra & Armazenamento</span>
-          </div>
-
-          {/* PARSED STATS */}
-          {parsedData && (
-            <div className="grid grid-cols-2 gap-4 p-4 rounded-2xl bg-black/30 border border-white/5 text-xs">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-amber-400" />
-                <span>Páginas identificadas: <strong className="text-white">{parsedData.pagesCount}</strong></span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-indigo-400" />
-                <span>Tempo estimado: <strong className="text-white">~{parsedData.estimatedReadTimeMin} min</strong></span>
-              </div>
-            </div>
           )}
+        </div>
 
-          {/* COVER UPLOADER SECTION */}
-          <div className="flex flex-col gap-2 p-4 rounded-2xl bg-black/30 border border-white/5">
-            <label className="text-xs font-semibold text-gray-300 flex items-center gap-1.5">
-              <ImageIcon className="w-4 h-4 text-amber-400" />
-              <span>Capa do Livro</span>
-            </label>
-
+        {/* PARSED PDF SUMMARY BANNER */}
+        {isParsing ? (
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center gap-3">
+            <div className="w-4 h-4 border-2 border-amber-400 border-t-transparent rounded-full animate-spin shrink-0" />
+            <span>Processando páginas do PDF e extraindo índice textual...</span>
+          </div>
+        ) : parsedData && (
+          <div className="glass-panel p-5 rounded-2xl bg-black/30 border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              {/* Cover Preview Image */}
-              <div className="w-20 h-28 rounded-xl bg-black/50 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
-                {effectiveCover ? (
-                  <img
-                    src={effectiveCover}
-                    alt="Capa do Livro"
-                    className="w-full h-full object-cover"
-                  />
+              <div className="w-12 h-16 rounded-lg bg-black/60 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
+                {customCoverUrl || parsedData.coverDataUrl ? (
+                  <img src={customCoverUrl || parsedData.coverDataUrl} alt="Capa" className="w-full h-full object-cover" />
                 ) : (
-                  <div className="flex flex-col items-center text-gray-500 p-2 text-center">
-                    <BookOpen className="w-6 h-6 mb-1 text-amber-400" />
-                    <span className="text-[9px]">Sem Capa</span>
-                  </div>
+                  <BookOpen className="w-5 h-5 text-amber-400" />
                 )}
               </div>
-
-              {/* Cover Action Button */}
-              <div className="flex flex-col gap-2 flex-1">
-                <input
-                  ref={coverFileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleCoverSelect}
-                  className="hidden"
-                />
-
-                <button
-                  type="button"
-                  disabled={isUploadingPhoto}
-                  onClick={() => coverFileInputRef.current?.click()}
-                  className="px-4 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500 hover:text-black text-amber-300 font-bold text-xs flex items-center gap-2 border border-amber-500/30 transition-all self-start disabled:opacity-50"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{isUploadingPhoto ? 'Enviando Capa...' : 'Fazer Upload de Capa Personalizada'}</span>
-                </button>
-
-                <span className="text-[10px] text-gray-400 font-light">
-                  {customCoverUrl 
-                    ? '✓ Capa personalizada selecionada!' 
-                    : parsedData?.coverDataUrl 
-                    ? '✓ Capa gerada automaticamente a partir da 1ª página do PDF.' 
-                    : 'Selecione uma imagem de capa (PNG ou JPG) para o seu livro.'}
+              <div className="flex flex-col gap-1 text-left">
+                <span className="text-xs font-bold text-white flex items-center gap-2">
+                  <span>Informações Extraídas Automaticamente</span>
+                  <span className="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30">PDF.js Local</span>
                 </span>
+                <div className="flex items-center gap-4 text-[11px] text-gray-400 font-mono mt-0.5">
+                  <span className="flex items-center gap-1">
+                    <FileText className="w-3.5 h-3.5 text-amber-400" />
+                    {parsedData.pagesCount} Páginas
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                    ~{Math.round(parsedData.pagesCount * 1.5)} Min de Leitura
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-gray-300">Título do Livro *</label>
-            <input
-              type="text"
-              required
-              placeholder="Ex: Dom Casmurro"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/50"
-            />
+            {/* Custom Cover Upload Button */}
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                ref={coverFileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleCoverSelect}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={isUploadingPhoto}
+                onClick={() => coverFileInputRef.current?.click()}
+                className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500 hover:text-black text-amber-300 font-semibold text-xs flex items-center gap-1.5 border border-amber-500/30 transition-all disabled:opacity-50 cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>{isUploadingPhoto ? 'Enviando Capa...' : 'Alterar Capa'}</span>
+              </button>
+            </div>
           </div>
+        )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {/* METADATA FIELDS */}
+        <div className="glass-panel p-6 sm:p-8 rounded-3xl bg-[#131722] border border-white/10 flex flex-col gap-6">
+          
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            
+            {/* TITLE */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-semibold text-gray-300">Autor(a)</label>
+              <label className="text-xs font-semibold text-gray-300">Título da Obra *</label>
               <input
                 type="text"
-                placeholder="Ex: Machado de Assis"
-                value={author}
-                onChange={(e) => setAuthor(e.target.value)}
-                className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/50"
+                required
+                placeholder="Ex: O Poder do Hábito, Códigos do Milhão..."
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
               />
             </div>
 
-            {/* CATEGORY WITH CREATE NEW OPTION */}
+            {/* AUTHOR */}
             <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-gray-300">Sessão / Categoria</label>
-                <button
-                  type="button"
-                  onClick={() => setShowAddCategory(!showAddCategory)}
-                  className="text-[11px] text-amber-400 hover:underline flex items-center gap-1 font-semibold"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>+ Criar Categoria</span>
-                </button>
-              </div>
-
-              {!showAddCategory ? (
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full bg-[#0c0e14] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50 cursor-pointer font-medium"
-                >
-                  {categories.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    autoFocus
-                    placeholder="Nome da nova categoria..."
-                    value={newCategoryName}
-                    onChange={(e) => setNewCategoryName(e.target.value)}
-                    className="flex-1 bg-black/60 border border-amber-500/50 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCreateCategory}
-                    className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl text-xs flex items-center gap-1 shrink-0"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Adicionar</span>
-                  </button>
-                </div>
-              )}
+              <label className="text-xs font-semibold text-gray-300">Nome do Autor(a) *</label>
+              <input
+                type="text"
+                required
+                placeholder="Ex: Pablo Marçal, Charles Duhigg..."
+                value={author}
+                onChange={(e) => setAuthor(e.target.value)}
+                className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+              />
             </div>
+
           </div>
 
+          {/* CATEGORY SELECTOR WITH DYNAMIC CATEGORY CREATION */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-gray-300">Resumo da Obra</label>
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-gray-300">Sessão / Categoria *</label>
+              <button
+                type="button"
+                onClick={() => setShowAddCategory(!showAddCategory)}
+                className="text-[11px] text-amber-400 hover:underline flex items-center gap-1 font-semibold cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>+ Criar Categoria</span>
+              </button>
+            </div>
+
+            {!showAddCategory ? (
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full bg-[#0c0e14] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-amber-300 focus:outline-none focus:border-amber-500/50 cursor-pointer font-medium"
+              >
+                {categories.map((cat) => (
+                  <option key={cat} value={cat} className="bg-[#131722] text-white">
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="Nome da nova categoria (ex: Psicologia, Direito)..."
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  className="flex-1 bg-black/60 border border-amber-500/50 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleCreateCategory}
+                  className="px-3.5 py-2 bg-amber-500 text-black font-bold rounded-xl text-xs flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Adicionar</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* AI SUMMARY TEXTAREA */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-gray-300 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-amber-400" />
+                <span>Resumo Executivo & Estrutura de Capítulos</span>
+              </label>
+              {isGeneratingAiSummary ? (
+                <span className="text-[11px] text-amber-400 flex items-center gap-1 font-mono">
+                  <Wand2 className="w-3 h-3 animate-spin" />
+                  Gerando com IA...
+                </span>
+              ) : summary && (
+                <span className="text-[10px] font-bold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded border border-amber-500/30">
+                  ✨ Gerado por IA
+                </span>
+              )}
+            </div>
             <textarea
-              rows={4}
-              placeholder="Resumo automático extraído da primeira leitura do PDF..."
+              rows={6}
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
-              className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/50"
+              placeholder="O resumo executivo e a estrutura de capítulos serão gerados automaticamente pela IA ao selecionar o arquivo PDF..."
+              className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-xs text-white leading-relaxed focus:outline-none focus:border-amber-500/50 font-serif"
             />
           </div>
 
+          {/* SUBMIT BUTTON */}
           <button
             type="submit"
-            disabled={isUploading || isParsing}
-            className="mt-2 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+            disabled={!file || isUploading || isParsing}
+            className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-xl shadow-amber-500/20 transition-all disabled:opacity-50 cursor-pointer mt-2"
           >
-            {isUploading ? (
-              <span>Salvando na Biblioteca...</span>
-            ) : (
-              <>
-                <BookOpen className="w-4 h-4 text-black" />
-                <span>Salvar e Cadastrar na Biblioteca</span>
-              </>
-            )}
+            <Upload className="w-4 h-4 text-black" />
+            <span>
+              {isUploading
+                ? 'Enviando PDF e Indexando no Supabase Storage...'
+                : isParsing
+                ? 'Extraindo Conteúdo das Páginas...'
+                : 'Salvar Livro na Biblioteca Publica'}
+            </span>
           </button>
 
-        </form>
-      )}
+        </div>
+
+      </form>
 
     </div>
   );

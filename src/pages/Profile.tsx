@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, Mail, Calendar, Camera, CheckCircle, Save, BookOpen, Clock, LogOut, ArrowLeft, Upload } from 'lucide-react';
-import { useNavigate, Link } from 'react-router-dom';
+import { User, Mail, Calendar, Camera, CheckCircle, Save, Clock, LogOut, ArrowLeft, Upload, Flame, Trophy } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { UserProfile, DashboardStats } from '../types';
 import { apiService } from '../lib/supabase';
 
@@ -11,7 +11,6 @@ interface ProfileProps {
 }
 
 export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }) => {
-  const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [fullName, setFullName] = useState(user?.full_name || '');
@@ -68,54 +67,53 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
         avatar_url: avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fullName)}`,
       };
 
-      const saved = await apiService.updateProfile(updatedUser);
-      onUpdateUser(saved);
-
-      setSuccessMsg('Perfil atualizado com sucesso no Supabase!');
+      const result = await apiService.updateProfile(updatedUser);
+      onUpdateUser(result);
+      setSuccessMsg('Perfil atualizado com sucesso!');
     } catch (err: any) {
-      setErrorMsg(err.message || 'Erro ao atualizar perfil.');
+      console.error('Error updating profile:', err);
+      setErrorMsg(err.message || 'Erro ao atualizar informações do perfil.');
     } finally {
       setIsSaving(false);
     }
   };
 
-  if (!user) {
-    return (
-      <div className="py-20 text-center flex flex-col items-center gap-3 px-4">
-        <h2 className="font-serif-title text-xl text-white font-bold">Acesso restrito</h2>
-        <p className="text-xs text-gray-400">Faça login para visualizar e editar seu perfil.</p>
-        <Link to="/login" className="text-xs font-bold text-amber-400 hover:underline">
-          Ir para o Login
-        </Link>
-      </div>
-    );
-  }
+  if (!user) return null;
 
   const memberSince = user.created_at
     ? new Date(user.created_at).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
-    : 'Membro Recente';
+    : 'Recente';
+
+  const streak = stats?.streak;
 
   return (
-    <div className="flex flex-col gap-6 pb-20 max-w-3xl mx-auto px-1 sm:px-4">
+    <div className="max-w-4xl mx-auto flex flex-col gap-6 pb-12">
       
-      {/* TOP HEADER MOBILE FIRST */}
-      <div className="flex items-center justify-between">
-        <button
-          onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-xs text-gray-400 hover:text-amber-400 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Voltar</span>
-        </button>
-
-        <h1 className="font-serif-title text-xl sm:text-2xl font-bold text-white">Meu Perfil</h1>
+      {/* HEADER */}
+      <div className="flex items-center justify-between glass-panel p-6 rounded-3xl bg-[#131722] border border-white/10 shadow-xl">
+        <div className="flex items-center gap-3">
+          <Link
+            to="/dashboard"
+            className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
+          <div>
+            <h1 className="font-serif-title text-xl sm:text-2xl font-bold text-white tracking-tight">
+              Meu Perfil
+            </h1>
+            <p className="text-xs text-gray-400 font-light mt-0.5">
+              Gerencie suas informações pessoais e visualize sua trinca de conquistas.
+            </p>
+          </div>
+        </div>
 
         <button
           onClick={onLogout}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors border border-red-500/20"
+          className="px-4 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-300 border border-red-500/30 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
         >
-          <LogOut className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Sair</span>
+          <LogOut className="w-4 h-4 text-red-400" />
+          <span>Sair</span>
         </button>
       </div>
 
@@ -154,9 +152,15 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
         </div>
 
         <div className="flex flex-col gap-1 flex-1">
-          <h2 className="font-serif-title text-2xl sm:text-3xl font-bold text-white">
-            {fullName || 'Leitor DiBook'}
-          </h2>
+          <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
+            <h2 className="font-serif-title text-2xl sm:text-3xl font-bold text-white">
+              {fullName || 'Leitor DiBook'}
+            </h2>
+            <div className="px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5">
+              <Flame className="w-4 h-4 text-orange-400" />
+              <span>{streak?.currentStreak || 0} Dias de Ofensiva</span>
+            </div>
+          </div>
           <span className="text-xs text-gray-400 font-light flex items-center justify-center sm:justify-start gap-1.5">
             <Mail className="w-3.5 h-3.5 text-amber-400" />
             {user.email}
@@ -169,14 +173,23 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
 
       </div>
 
-      {/* READING STATS SUMMARY */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+      {/* READING STATS & STREAK ACHIEVEMENTS */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+        
+        <div className="p-4 rounded-2xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-1 text-center sm:text-left">
+          <span className="text-[10px] text-orange-400 font-bold uppercase tracking-wider flex items-center justify-center sm:justify-start gap-1">
+            <Flame className="w-3.5 h-3.5 text-orange-400" />
+            Ofensiva Atual
+          </span>
+          <span className="font-serif-title text-2xl font-bold text-amber-300">{streak?.currentStreak || 0} dias</span>
+        </div>
+
         <div className="p-4 rounded-2xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-1 text-center sm:text-left">
           <span className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider flex items-center justify-center sm:justify-start gap-1">
-            <BookOpen className="w-3.5 h-3.5 text-amber-400" />
-            Livros no Acervo
+            <Trophy className="w-3.5 h-3.5 text-amber-400" />
+            Recorde de Ofensiva
           </span>
-          <span className="font-serif-title text-2xl font-bold text-white">{stats?.totalBooks || 0}</span>
+          <span className="font-serif-title text-2xl font-bold text-white">{streak?.longestStreak || 0} dias</span>
         </div>
 
         <div className="p-4 rounded-2xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-1 text-center sm:text-left">
@@ -187,13 +200,14 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
           <span className="font-serif-title text-2xl font-bold text-white">{stats?.totalReadingTimeMinutes || 0} min</span>
         </div>
 
-        <div className="p-4 rounded-2xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-1 text-center sm:text-left col-span-2 sm:col-span-1">
+        <div className="p-4 rounded-2xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-1 text-center sm:text-left">
           <span className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider flex items-center justify-center sm:justify-start gap-1">
             <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
-            Livros Concluídos
+            Obras Concluídas
           </span>
           <span className="font-serif-title text-2xl font-bold text-emerald-400">{stats?.booksReadThisMonth || 0}</span>
         </div>
+
       </div>
 
       {/* PROFILE EDIT FORM */}
@@ -219,60 +233,31 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
         {/* PHOTO UPLOADER BUTTON */}
         <div className="flex flex-col gap-2">
           <label className="text-xs font-semibold text-gray-300">Foto de Perfil</label>
-          <div className="flex items-center gap-4 bg-black/40 p-4 rounded-2xl border border-white/10">
-            <img
-              src={avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fullName || 'User')}`}
-              alt="Preview"
-              className="w-12 h-12 rounded-full border border-amber-500/30 object-cover shrink-0"
-            />
-            
-            <div className="flex flex-col gap-1 flex-1">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handlePhotoSelect}
-                className="hidden"
-              />
-              <button
-                type="button"
-                disabled={isUploadingPhoto}
-                onClick={() => fileInputRef.current?.click()}
-                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-amber-500 hover:text-black text-white font-bold text-xs flex items-center gap-2 transition-all self-start border border-white/10 disabled:opacity-50"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>{isUploadingPhoto ? 'Carregando Imagem...' : 'Fazer Upload de Imagem'}</span>
-              </button>
-              <span className="text-[10px] text-gray-500">
-                Selecione uma imagem (PNG, JPG, WebP) do seu computador ou celular.
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-1.5 opacity-60">
-          <label className="text-xs font-semibold text-gray-400">Endereço de E-mail (Supabase Auth)</label>
           <input
-            type="email"
-            disabled
-            value={user.email}
-            className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-xs text-gray-400 cursor-not-allowed"
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handlePhotoSelect}
+            className="hidden"
           />
+          <button
+            type="button"
+            disabled={isUploadingPhoto}
+            onClick={() => fileInputRef.current?.click()}
+            className="px-4 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500 hover:text-black text-amber-300 font-bold text-xs flex items-center gap-2 border border-amber-500/30 transition-all self-start disabled:opacity-50 cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            <span>{isUploadingPhoto ? 'Enviando Imagem...' : 'Selecionar Imagem do Computador'}</span>
+          </button>
         </div>
 
         <button
           type="submit"
           disabled={isSaving}
-          className="mt-2 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+          className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition-all cursor-pointer mt-2 disabled:opacity-50"
         >
-          {isSaving ? (
-            <span>Salvando perfil...</span>
-          ) : (
-            <>
-              <Save className="w-4 h-4 text-black" />
-              <span>Salvar Alterações do Perfil</span>
-            </>
-          )}
+          <Save className="w-4 h-4 text-black" />
+          <span>{isSaving ? 'Salvar Alterações...' : 'Salvar Alterações'}</span>
         </button>
 
       </form>
