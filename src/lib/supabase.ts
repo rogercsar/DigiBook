@@ -10,8 +10,6 @@ function getLocalStore<T>(key: string, initial: T): T {
   try {
     const item = localStorage.getItem(`dibook_${key}`) || localStorage.getItem(`digibook_${key}`);
     if (item) {
-      // Auto migrate key from digibook_ to dibook_
-      localStorage.setItem(`dibook_${key}`, item);
       return JSON.parse(item);
     }
     return initial;
@@ -22,10 +20,22 @@ function getLocalStore<T>(key: string, initial: T): T {
 
 function setLocalStore<T>(key: string, value: T) {
   try {
-    localStorage.setItem(`dibook_${key}`, JSON.stringify(value));
-    localStorage.setItem(`digibook_${key}`, JSON.stringify(value));
+    let cleanValue = value;
+    if (key === 'books' && Array.isArray(value)) {
+      cleanValue = value.map((b: any) => {
+        // Strip huge base64 data URIs from localStorage to prevent QuotaExceededError
+        if (b.cover_url && b.cover_url.startsWith('data:image') && b.cover_url.length > 30000) {
+          return {
+            ...b,
+            cover_url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80',
+          };
+        }
+        return b;
+      }) as any;
+    }
+    localStorage.setItem(`dibook_${key}`, JSON.stringify(cleanValue));
   } catch (err) {
-    console.error('Error saving local storage:', err);
+    console.warn('Local storage quota warning:', err);
   }
 }
 
@@ -108,8 +118,8 @@ export const apiService = {
   // CATEGORIES MANAGEMENT
   async getCategories(): Promise<string[]> {
     const customCats = getLocalStore<string[]>('custom_categories', []);
-    const books = await this.getBooks();
-    const bookCats = books.map((b) => b.category).filter(Boolean);
+    const localBooks = getLocalStore<Book[]>('books', []);
+    const bookCats = localBooks.map((b) => b.category).filter(Boolean);
 
     const merged = Array.from(new Set([...DEFAULT_CATEGORIES, ...customCats, ...bookCats]));
     return merged;
@@ -328,13 +338,11 @@ export const apiService = {
       setLocalStore('books', INITIAL_REAL_BOOKS);
     }
 
-    // Clean up local store to stay in sync with deduplicated list
     const resultBooks = Array.from(bookMap.values()).sort(
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
 
     setLocalStore('books', resultBooks);
-
     return resultBooks;
   },
 
