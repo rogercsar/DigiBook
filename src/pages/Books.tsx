@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Search, Filter, BookOpen, Plus } from 'lucide-react';
+import { Search, Filter, BookOpen, Plus, Globe } from 'lucide-react';
 import { BookCard } from '../components/BookCard';
 import type { Book, BookCategory, UserProfile } from '../types';
 import { apiService } from '../lib/supabase';
@@ -80,11 +80,15 @@ export const Books: React.FC<BooksProps> = ({ user }) => {
       {/* HEADER SECTION */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
+          <div className="flex items-center gap-2 text-amber-400 font-semibold text-xs uppercase tracking-wider mb-1">
+            <Globe className="w-4 h-4" />
+            <span>Acervo Público & Compartilhado</span>
+          </div>
           <h1 className="font-serif-title text-3xl font-bold text-white tracking-tight">
             Biblioteca de Livros
           </h1>
           <p className="text-xs text-gray-400 font-light mt-1">
-            Explore seu acervo completo em PDF, filtre por sessões ou pesquise por títulos e autores.
+            Explore o acervo completo em PDF. Todos os livros cadastrados na comunidade ficam disponíveis para todos os leitores.
           </p>
         </div>
 
@@ -98,49 +102,46 @@ export const Books: React.FC<BooksProps> = ({ user }) => {
       </div>
 
       {/* SEARCH AND FILTER BAR */}
-      <div className="flex flex-col md:flex-row gap-4">
-        
-        {/* SEARCH INPUT */}
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-gray-400 absolute left-4 top-3.5" />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Search Input */}
+        <div className="md:col-span-2 relative">
+          <Search className="w-4 h-4 text-gray-500 absolute left-4 top-3.5" />
           <input
             type="text"
-            placeholder="Pesquisar por título, autor ou palavras-chave..."
+            placeholder="Pesquisar por título, autor ou trecho do resumo..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[#131722] border border-white/10 rounded-2xl pl-11 pr-4 py-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/50 transition-colors shadow-inner"
+            className="w-full bg-[#131722] border border-white/10 rounded-2xl pl-11 pr-4 py-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/50 shadow-md transition-all"
           />
         </div>
 
-        {/* CATEGORY FILTER DROPDOWN */}
-        <div className="flex items-center gap-2 bg-[#131722] border border-white/10 rounded-2xl px-4 py-2 shrink-0">
-          <Filter className="w-4 h-4 text-amber-400" />
-          <span className="text-xs text-gray-400 font-medium hidden sm:inline">Sessão:</span>
+        {/* Category Filter Pills / Dropdown */}
+        <div className="relative">
+          <Filter className="w-4 h-4 text-amber-400 absolute left-4 top-3.5 pointer-events-none" />
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="bg-transparent text-xs text-white font-semibold focus:outline-none cursor-pointer"
+            className="w-full bg-[#131722] border border-white/10 rounded-2xl pl-11 pr-4 py-3 text-xs text-amber-300 font-semibold focus:outline-none focus:border-amber-500/50 shadow-md transition-all cursor-pointer appearance-none"
           >
             {categories.map((cat) => (
               <option key={cat} value={cat} className="bg-[#131722] text-white">
-                {cat}
+                Sessão: {cat}
               </option>
             ))}
           </select>
         </div>
-
       </div>
 
-      {/* CATEGORIES PILLS SCROLLABLE */}
+      {/* CATEGORY QUICK FILTER PILLS FOR DESKTOP */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
         {categories.map((cat) => (
           <button
             key={cat}
             onClick={() => setSelectedCategory(cat)}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
               selectedCategory === cat
-                ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
-                : 'bg-white/5 text-gray-400 hover:text-white hover:bg-white/10'
+                ? 'bg-amber-500 text-black font-bold shadow-md shadow-amber-500/20'
+                : 'bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white border border-white/10'
             }`}
           >
             {cat}
@@ -150,12 +151,12 @@ export const Books: React.FC<BooksProps> = ({ user }) => {
 
       {/* BOOKS GRID */}
       {loading ? (
-        <div className="py-24 text-center text-gray-400 flex flex-col items-center gap-3">
+        <div className="py-20 text-center text-gray-400 flex flex-col items-center gap-3">
           <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
-          <span className="text-xs">Carregando livros da biblioteca...</span>
+          <span className="text-xs">Carregando acervo público da comunidade...</span>
         </div>
       ) : filteredBooks.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
           {filteredBooks.map((book) => (
             <BookCard
               key={book.id}
@@ -166,17 +167,15 @@ export const Books: React.FC<BooksProps> = ({ user }) => {
           ))}
         </div>
       ) : (
-        <div className="py-20 text-center flex flex-col items-center gap-3 glass-panel rounded-3xl p-8 bg-[#131722]/50 border border-white/10">
-          <BookOpen className="w-12 h-12 text-gray-600 mb-2" />
+        <div className="py-16 px-6 rounded-3xl glass-panel text-center flex flex-col items-center gap-3">
+          <BookOpen className="w-12 h-12 text-gray-600 mb-1" />
           <h3 className="font-serif-title text-xl font-bold text-white">Nenhum livro encontrado</h3>
           <p className="text-xs text-gray-400 max-w-md">
-            {searchQuery || selectedCategory !== 'Todas'
-              ? 'Tente alterar os termos da busca ou selecionar outra categoria.'
-              : 'Sua biblioteca ainda não tem livros cadastrados. Faça o upload do seu primeiro PDF!'}
+            Não encontramos resultados para a busca com a categoria "{selectedCategory}". Tente pesquisar outro termo ou adicionar um novo PDF.
           </p>
           <Link
             to="/upload"
-            className="mt-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs"
+            className="mt-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-md shadow-amber-500/20"
           >
             Fazer Upload de Livro PDF
           </Link>
