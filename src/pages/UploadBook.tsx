@@ -1,6 +1,6 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Upload, FileText, Sparkles, AlertCircle, Clock, BookOpen, Image as ImageIcon } from 'lucide-react';
+import { Upload, FileText, Sparkles, AlertCircle, Clock, BookOpen, Image as ImageIcon, Plus, Check } from 'lucide-react';
 import type { BookCategory, UserProfile } from '../types';
 import { parsePDFFile, type ParsedPDF } from '../lib/pdfUtils';
 import { apiService } from '../lib/supabase';
@@ -17,6 +17,11 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
   const [summary, setSummary] = useState('');
   const [customCoverUrl, setCustomCoverUrl] = useState('');
   const [parsedData, setParsedData] = useState<ParsedPDF | null>(null);
+  
+  // Categories State
+  const [categories, setCategories] = useState<string[]>([]);
+  const [showAddCategory, setShowAddCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
 
   const [isParsing, setIsParsing] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
@@ -26,16 +31,28 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
   const navigate = useNavigate();
   const coverFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const categories: BookCategory[] = [
-    'Ficção',
-    'Tecnologia',
-    'Negócios & Carreira',
-    'Filosofia',
-    'Ciência',
-    'Desenvolvimento Pessoal',
-    'História',
-    'Outros',
-  ];
+  useEffect(() => {
+    async function loadCats() {
+      const catList = await apiService.getCategories();
+      setCategories(catList);
+      if (catList.length > 0 && !catList.includes(category)) {
+        setCategory(catList[0]);
+      }
+    }
+    loadCats();
+  }, []);
+
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCategoryName.trim()) return;
+
+    const nameClean = newCategoryName.trim();
+    const updatedCats = await apiService.addCategory(nameClean);
+    setCategories(updatedCats);
+    setCategory(nameClean);
+    setNewCategoryName('');
+    setShowAddCategory(false);
+  };
 
   // Handle Drag & Drop / File Select
   const handleFileDrop = async (selectedFile: File) => {
@@ -46,7 +63,7 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
 
     setErrorMsg('');
     setFile(selectedFile);
-
+    
     // Auto-fill title from filename
     const cleanTitle = selectedFile.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' ');
     setTitle(cleanTitle);
@@ -101,7 +118,7 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
     try {
       // 1. Upload PDF to Supabase Storage Bucket 'books-pdf'
       const fileUrl = await apiService.uploadPDFToStorage(file);
-
+      
       const finalCoverUrl = customCoverUrl || parsedData?.coverDataUrl || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
 
       // 2. Insert book record
@@ -137,11 +154,11 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
 
   return (
     <div className="flex flex-col gap-8 pb-12 max-w-3xl mx-auto">
-
+      
       <div>
         <h1 className="font-serif-title text-3xl font-bold text-white">Upload de Novo Livro PDF</h1>
         <p className="text-xs text-gray-400 font-light mt-1">
-          Adicione um novo documento PDF à sua biblioteca. A plataforma irá processar a capa, páginas e o resumo automaticamente para o assistente de IA.
+          Adicione um novo documento PDF à biblioteca compartilhada. A plataforma irá processar a capa, páginas e o resumo automaticamente para o assistente de IA.
         </p>
       </div>
 
@@ -211,7 +228,7 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
       {/* METADATA FORM */}
       {file && (
         <form onSubmit={handleSubmit} className="p-8 rounded-3xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-5">
-
+          
           <div className="flex items-center gap-2 text-amber-400 font-semibold text-xs uppercase tracking-wider">
             <Sparkles className="w-4 h-4" />
             <span>Informações da Obra & Armazenamento</span>
@@ -276,11 +293,11 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
                 </button>
 
                 <span className="text-[10px] text-gray-400 font-light">
-                  {customCoverUrl
-                    ? '✓ Capa personalizada selecionada!'
-                    : parsedData?.coverDataUrl
-                      ? '✓ Capa gerada automaticamente a partir da 1ª página do PDF.'
-                      : 'Selecione uma imagem de capa (PNG ou JPG) para o seu livro.'}
+                  {customCoverUrl 
+                    ? '✓ Capa personalizada selecionada!' 
+                    : parsedData?.coverDataUrl 
+                    ? '✓ Capa gerada automaticamente a partir da 1ª página do PDF.' 
+                    : 'Selecione uma imagem de capa (PNG ou JPG) para o seu livro.'}
                 </span>
               </div>
             </div>
@@ -310,19 +327,52 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
               />
             </div>
 
+            {/* CATEGORY WITH CREATE NEW OPTION */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-semibold text-gray-300">Sessão / Categoria</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as BookCategory)}
-                className="w-full bg-[#0c0e14] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
-              >
-                {categories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-gray-300">Sessão / Categoria</label>
+                <button
+                  type="button"
+                  onClick={() => setShowAddCategory(!showAddCategory)}
+                  className="text-[11px] text-amber-400 hover:underline flex items-center gap-1 font-semibold"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>+ Criar Categoria</span>
+                </button>
+              </div>
+
+              {!showAddCategory ? (
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full bg-[#0c0e14] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50 cursor-pointer font-medium"
+                >
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Nome da nova categoria..."
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    className="flex-1 bg-black/60 border border-amber-500/50 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCreateCategory}
+                    className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl text-xs flex items-center gap-1 shrink-0"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Adicionar</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -343,7 +393,7 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
             className="mt-2 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
           >
             {isUploading ? (
-              <span>Salvando no Biblioteca...</span>
+              <span>Salvando na Biblioteca...</span>
             ) : (
               <>
                 <BookOpen className="w-4 h-4 text-black" />

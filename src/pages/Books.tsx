@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Search, Filter, BookOpen, Plus, Globe } from 'lucide-react';
 import { BookCard } from '../components/BookCard';
-import type { Book, BookCategory, UserProfile } from '../types';
+import type { Book, UserProfile } from '../types';
 import { apiService } from '../lib/supabase';
 import { Link } from 'react-router-dom';
 
@@ -11,26 +11,21 @@ interface BooksProps {
 
 export const Books: React.FC<BooksProps> = ({ user }) => {
   const [books, setBooks] = useState<Book[]>([]);
+  const [categories, setCategories] = useState<string[]>(['Todas']);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas');
   const [loading, setLoading] = useState(true);
 
-  const categories: (string | BookCategory)[] = [
-    'Todas',
-    'Ficção',
-    'Tecnologia',
-    'Negócios & Carreira',
-    'Filosofia',
-    'Ciência',
-    'Desenvolvimento Pessoal',
-    'História',
-    'Outros',
-  ];
-
-  const loadBooks = async () => {
+  const loadData = async () => {
     setLoading(true);
     try {
-      const bookList = await apiService.getBooks();
+      const [bookList, catList] = await Promise.all([
+        apiService.getBooks(),
+        apiService.getCategories(),
+      ]);
+
+      setCategories(['Todas', ...catList]);
+
       if (user) {
         const booksWithProgress = await Promise.all(
           bookList.map(async (b) => {
@@ -43,14 +38,14 @@ export const Books: React.FC<BooksProps> = ({ user }) => {
         setBooks(bookList);
       }
     } catch (err) {
-      console.error('Error fetching books:', err);
+      console.error('Error fetching books and categories:', err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadBooks();
+    loadData();
   }, [user]);
 
   const handleBookDeleted = (deletedId: string) => {
@@ -59,6 +54,8 @@ export const Books: React.FC<BooksProps> = ({ user }) => {
 
   const handleBookUpdated = (updatedBook: Book) => {
     setBooks((prev) => prev.map((b) => (b.id === updatedBook.id ? { ...b, ...updatedBook } : b)));
+    // Also refresh categories
+    apiService.getCategories().then((cats) => setCategories(['Todas', ...cats]));
   };
 
   // Filter logic
@@ -115,7 +112,7 @@ export const Books: React.FC<BooksProps> = ({ user }) => {
           />
         </div>
 
-        {/* Category Filter Pills / Dropdown */}
+        {/* Category Filter Dropdown */}
         <div className="relative">
           <Filter className="w-4 h-4 text-amber-400 absolute left-4 top-3.5 pointer-events-none" />
           <select

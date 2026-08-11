@@ -1,12 +1,4 @@
-export type BookCategory =
-  | 'Ficção'
-  | 'Tecnologia'
-  | 'Negócios & Carreira'
-  | 'Filosofia'
-  | 'Ciência'
-  | 'Desenvolvimento Pessoal'
-  | 'História'
-  | 'Outros';
+export type BookCategory = string;
 
 export interface UserProfile {
   id: string;

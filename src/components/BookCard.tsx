@@ -1,6 +1,6 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Clock, FileText, Bot, ArrowRight, CheckCircle, Edit3, Trash2, X, Save, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react';
+import { BookOpen, Clock, FileText, Bot, ArrowRight, CheckCircle, Edit3, Trash2, X, Save, AlertTriangle, Upload, Image as ImageIcon, Plus, Check } from 'lucide-react';
 import type { Book, BookCategory } from '../types';
 import { apiService } from '../lib/supabase';
 
@@ -25,20 +25,34 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onBookDeleted, onBookU
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Categories State
+  const [categories, setCategories] = useState<string[]>([]);
+  const [showAddCategory, setShowAddCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+
   // Delete Modal
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeletingLoading, setIsDeletingLoading] = useState(false);
 
-  const categories: BookCategory[] = [
-    'Ficção',
-    'Tecnologia',
-    'Negócios & Carreira',
-    'Filosofia',
-    'Ciência',
-    'Desenvolvimento Pessoal',
-    'História',
-    'Outros',
-  ];
+  useEffect(() => {
+    async function loadCats() {
+      const catList = await apiService.getCategories();
+      setCategories(catList);
+    }
+    loadCats();
+  }, []);
+
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCategoryName.trim()) return;
+
+    const nameClean = newCategoryName.trim();
+    const updatedCats = await apiService.addCategory(nameClean);
+    setCategories(updatedCats);
+    setEditCategory(nameClean);
+    setNewCategoryName('');
+    setShowAddCategory(false);
+  };
 
   const progress = currentBook.user_progress;
   const currentPage = progress?.current_page || 1;
@@ -121,7 +135,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onBookDeleted, onBookU
               <span className="text-[11px] text-gray-400 font-light">{currentBook.author}</span>
             </div>
             <div className="w-full pt-2 border-t border-white/10 flex justify-between text-[10px] text-amber-400/80 font-mono">
-              <span>DigiBook PDF</span>
+              <span>DiBook PDF</span>
               <span>{currentBook.pages_count} pág</span>
             </div>
           </div>
@@ -314,20 +328,52 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onBookDeleted, onBookU
                 </div>
               </div>
 
-              {/* CATEGORY SELECT DROPDOWN */}
+              {/* CATEGORY SELECT DROPDOWN WITH CUSTOM CATEGORY CREATION */}
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-gray-300">Sessão / Categoria *</label>
-                <select
-                  value={editCategory}
-                  onChange={(e) => setEditCategory(e.target.value as BookCategory)}
-                  className="w-full bg-[#0c0e14] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50 cursor-pointer font-medium"
-                >
-                  {categories.map((cat) => (
-                    <option key={cat} value={cat} className="bg-[#131722] text-white">
-                      {cat}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-gray-300">Sessão / Categoria *</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddCategory(!showAddCategory)}
+                    className="text-[11px] text-amber-400 hover:underline flex items-center gap-1 font-semibold"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>+ Criar Categoria</span>
+                  </button>
+                </div>
+
+                {!showAddCategory ? (
+                  <select
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                    className="w-full bg-[#0c0e14] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50 cursor-pointer font-medium"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat} value={cat} className="bg-[#131722] text-white">
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder="Nome da nova categoria..."
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      className="flex-1 bg-black/60 border border-amber-500/50 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCreateCategory}
+                      className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl text-xs flex items-center gap-1 shrink-0"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Adicionar</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* SUMMARY TEXTAREA */}

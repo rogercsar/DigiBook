@@ -8,7 +8,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 function getLocalStore<T>(key: string, initial: T): T {
   try {
-    const item = localStorage.getItem(`digibook_${key}`);
+    const item = localStorage.getItem(`dibook_${key}`);
     return item ? JSON.parse(item) : initial;
   } catch {
     return initial;
@@ -17,11 +17,23 @@ function getLocalStore<T>(key: string, initial: T): T {
 
 function setLocalStore<T>(key: string, value: T) {
   try {
-    localStorage.setItem(`digibook_${key}`, JSON.stringify(value));
+    localStorage.setItem(`dibook_${key}`, JSON.stringify(value));
   } catch (err) {
     console.error('Error saving local storage:', err);
   }
 }
+
+// Default initial category list
+const DEFAULT_CATEGORIES = [
+  'Ficção',
+  'Tecnologia',
+  'Negócios & Carreira',
+  'Filosofia',
+  'Ciência',
+  'Desenvolvimento Pessoal',
+  'História',
+  'Outros',
+];
 
 // Clean initial storage from old sample books if present
 const existingLocal = getLocalStore<Book[]>('books', []);
@@ -31,6 +43,28 @@ if (existingLocal.length !== cleanedLocal.length) {
 }
 
 export const apiService = {
+  // CATEGORIES MANAGEMENT
+  async getCategories(): Promise<string[]> {
+    const customCats = getLocalStore<string[]>('custom_categories', []);
+    const books = await this.getBooks();
+    const bookCats = books.map((b) => b.category).filter(Boolean);
+
+    const merged = Array.from(new Set([...DEFAULT_CATEGORIES, ...customCats, ...bookCats]));
+    return merged;
+  },
+
+  async addCategory(newCat: string): Promise<string[]> {
+    const cleanName = newCat.trim();
+    if (!cleanName) return this.getCategories();
+
+    const customCats = getLocalStore<string[]>('custom_categories', []);
+    if (!customCats.includes(cleanName) && !DEFAULT_CATEGORIES.includes(cleanName)) {
+      customCats.push(cleanName);
+      setLocalStore('custom_categories', customCats);
+    }
+    return this.getCategories();
+  },
+
   // USER / AUTHENTICATION (SUPABASE AUTH)
   async getCurrentUser(): Promise<UserProfile | null> {
     try {
@@ -47,7 +81,7 @@ export const apiService = {
         const newProfile: UserProfile = {
           id: user.id,
           email: user.email || '',
-          full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Leitor DigiBook',
+          full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Leitor DiBook',
           avatar_url: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email || 'User')}`,
           created_at: user.created_at || new Date().toISOString(),
         };
@@ -144,7 +178,7 @@ export const apiService = {
     try {
       await supabase.auth.signOut();
     } catch {}
-    localStorage.removeItem('digibook_current_user');
+    localStorage.removeItem('dibook_current_user');
   },
 
   // UPLOAD FILE (PDF OR AVATAR) TO SUPABASE BUCKET
@@ -222,6 +256,7 @@ export const apiService = {
     const newBook: Book = {
       id: 'bk_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
       ...bookData,
+      is_public: true,
       created_at: new Date().toISOString(),
     };
 
@@ -229,6 +264,11 @@ export const apiService = {
       (b) => !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id)
     );
     setLocalStore('books', [newBook, ...localBooks]);
+
+    // Also register category
+    if (bookData.category) {
+      await this.addCategory(bookData.category);
+    }
 
     try {
       const { data, error } = await supabase
@@ -257,6 +297,10 @@ export const apiService = {
       const existing = await this.getBookById(id);
       updatedBook = { ...existing!, ...updates };
       setLocalStore('books', [updatedBook, ...localBooks]);
+    }
+
+    if (updates.category) {
+      await this.addCategory(updates.category);
     }
 
     try {
@@ -294,7 +338,7 @@ export const apiService = {
     }
   },
 
-  // READING PROGRESS & LOGS (RESOLVED 409 CONFLICT VIA ONCONFLICT KEY)
+  // READING PROGRESS & LOGS
   async getReadingProgress(bookId: string, userId: string): Promise<ReadingProgress | null> {
     try {
       const { data } = await supabase
