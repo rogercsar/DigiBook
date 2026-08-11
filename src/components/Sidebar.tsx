@@ -1,11 +1,12 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, BookOpen, Upload, Bot, User, Sparkles } from 'lucide-react';
+import { LayoutDashboard, BookOpen, Target, Upload, Bot, User, Sparkles } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
   const navItems = [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/books', label: 'Biblioteca de Livros', icon: BookOpen },
+    { to: '/goals', label: 'Metas de Leitura', icon: Target },
     { to: '/upload', label: 'Fazer Upload PDF', icon: Upload },
     { to: '/chat', label: 'Chat IA nos Livros', icon: Bot, badge: 'IA' },
     { to: '/profile', label: 'Meu Perfil', icon: User },

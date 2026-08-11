@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk } from '../types';
+import type { Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk, ReadingGoal } from '../types';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -505,9 +505,155 @@ export const apiService = {
       created_at: new Date().toISOString(),
     };
 
+    const localLogs = getLocalStore<ReadingLog[]>('logs', []);
+    setLocalStore('logs', [log, ...localLogs]);
+
     try {
       await supabase.from('reading_logs').insert([log]);
     } catch {}
+  },
+
+  // READING GOALS (METAS DE LEITURA)
+  async getReadingGoals(userId: string): Promise<ReadingGoal[]> {
+    let dbGoals: ReadingGoal[] = [];
+    try {
+      const { data, error } = await supabase
+        .from('reading_goals')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
+      if (!error && data) dbGoals = data;
+    } catch {}
+
+    const localGoals = getLocalStore<ReadingGoal[]>('goals', []).filter((g) => g.user_id === userId);
+
+    const goalMap = new Map<string, ReadingGoal>();
+    for (const g of localGoals) goalMap.set(g.id, g);
+    for (const g of dbGoals) goalMap.set(g.id, g);
+
+    return Array.from(goalMap.values());
+  },
+
+  async createReadingGoal(goalData: Omit<ReadingGoal, 'id' | 'created_at'>): Promise<ReadingGoal> {
+    const newGoal: ReadingGoal = {
+      id: 'gol_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+      ...goalData,
+      is_completed: false,
+      created_at: new Date().toISOString(),
+    };
+
+    const localGoals = getLocalStore<ReadingGoal[]>('goals', []);
+    setLocalStore('goals', [newGoal, ...localGoals]);
+
+    try {
+      await supabase.from('reading_goals').insert([newGoal]);
+    } catch {}
+
+    return newGoal;
+  },
+
+  async updateReadingGoal(id: string, updates: Partial<ReadingGoal>): Promise<ReadingGoal> {
+    const localGoals = getLocalStore<ReadingGoal[]>('goals', []);
+    const idx = localGoals.findIndex((g) => g.id === id);
+    let updated: ReadingGoal;
+
+    if (idx >= 0) {
+      updated = { ...localGoals[idx], ...updates };
+      localGoals[idx] = updated;
+      setLocalStore('goals', localGoals);
+    } else {
+      updated = { id, ...updates } as ReadingGoal;
+    }
+
+    try {
+      await supabase.from('reading_goals').update(updates).eq('id', id);
+    } catch {}
+
+    return updated;
+  },
+
+  async deleteReadingGoal(id: string): Promise<void> {
+    const localGoals = getLocalStore<ReadingGoal[]>('goals', []);
+    setLocalStore('goals', localGoals.filter((g) => g.id !== id));
+
+    try {
+      await supabase.from('reading_goals').delete().eq('id', id);
+    } catch {}
+  },
+
+  // Calculate live progress for a given goal
+  async calculateGoalProgress(goal: ReadingGoal, userId: string): Promise<{ current: number; percentage: number; isCompleted: boolean }> {
+    const books = await this.getBooks();
+    const localLogs = getLocalStore<ReadingLog[]>('logs', []).filter((l) => l.user_id === userId);
+    const localProgresses = getLocalStore<ReadingProgress[]>('progress', []).filter((p) => p.user_id === userId);
+
+    // 1. Filter books based on category and book_ids
+    let matchingBooks = books;
+    if (goal.category && goal.category !== 'Todas') {
+      matchingBooks = matchingBooks.filter((b) => b.category === goal.category);
+    }
+    if (goal.book_ids && goal.book_ids.length > 0) {
+      matchingBooks = matchingBooks.filter((b) => goal.book_ids?.includes(b.id));
+    }
+    const matchingBookIds = new Set(matchingBooks.map((b) => b.id));
+
+    // 2. Compute date threshold for timeframe
+    const now = new Date();
+    let startDate = new Date();
+
+    if (goal.timeframe === 'daily') {
+      startDate.setHours(0, 0, 0, 0);
+    } else if (goal.timeframe === 'weekly') {
+      startDate.setDate(now.getDate() - 7);
+    } else if (goal.timeframe === 'monthly') {
+      startDate.setDate(now.getDate() - 30);
+    } else if (goal.timeframe === 'annual') {
+      startDate.setDate(now.getDate() - 365);
+    }
+
+    const startDateStr = startDate.toISOString().split('T')[0];
+
+    // 3. Compute metric value
+    let currentVal = 0;
+
+    if (goal.target_type === 'time') {
+      // Sum duration in minutes from logs within timeframe
+      const relevantLogs = localLogs.filter(
+        (l) => matchingBookIds.has(l.book_id) && l.read_date >= startDateStr
+      );
+      const totalSeconds = relevantLogs.reduce((acc, log) => acc + (log.duration_seconds || 0), 0);
+      currentVal = Math.round(totalSeconds / 60);
+
+      // Fallback: If no logs recorded yet, check overall reading progress
+      if (currentVal === 0) {
+        const relevantProgresses = localProgresses.filter((p) => matchingBookIds.has(p.book_id));
+        const progSeconds = relevantProgresses.reduce((acc, p) => acc + (p.total_time_seconds || 0), 0);
+        currentVal = Math.round(progSeconds / 60);
+      }
+    } else if (goal.target_type === 'pages') {
+      // Sum pages read from logs within timeframe
+      const relevantLogs = localLogs.filter(
+        (l) => matchingBookIds.has(l.book_id) && l.read_date >= startDateStr
+      );
+      currentVal = relevantLogs.reduce((acc, log) => acc + (log.pages_read || 0), 0);
+
+      // Fallback: sum current pages from reading progress
+      if (currentVal === 0) {
+        const relevantProgresses = localProgresses.filter((p) => matchingBookIds.has(p.book_id));
+        currentVal = relevantProgresses.reduce((acc, p) => acc + (p.current_page || 1), 0);
+      }
+    } else if (goal.target_type === 'books') {
+      // Count completed books within timeframe
+      const relevantProgresses = localProgresses.filter(
+        (p) => matchingBookIds.has(p.book_id) && p.is_completed && new Date(p.last_read_at) >= startDate
+      );
+      currentVal = relevantProgresses.length;
+    }
+
+    const percentage = Math.min(100, Math.round((currentVal / (goal.target_value || 1)) * 100));
+    const isCompleted = currentVal >= goal.target_value;
+
+    return { current: currentVal, percentage, isCompleted };
   },
 
   // DASHBOARD STATS CALCULATOR

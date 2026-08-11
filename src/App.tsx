@@ -8,6 +8,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Books } from './pages/Books';
 import { BookDetail } from './pages/BookDetail';
 import { UploadBook } from './pages/UploadBook';
+import { ReadingGoals } from './pages/ReadingGoals';
 import { Reader } from './pages/Reader';
 import { AIChat } from './pages/AIChat';
 import { Profile } from './pages/Profile';
@@ -90,6 +91,7 @@ export function App() {
                       <Route path="/books" element={<Books user={user} />} />
                       <Route path="/books/:id" element={<BookDetail user={user} />} />
                       <Route path="/upload" element={<UploadBook user={user} />} />
+                      <Route path="/goals" element={<ReadingGoals user={user} />} />
                       <Route path="/chat" element={<AIChat user={user} />} />
                       <Route
                         path="/profile"

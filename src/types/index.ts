@@ -46,6 +46,22 @@ export interface ReadingLog {
   created_at: string;
 }
 
+export type GoalTimeframe = 'daily' | 'weekly' | 'monthly' | 'annual';
+export type GoalType = 'time' | 'pages' | 'books';
+
+export interface ReadingGoal {
+  id: string;
+  user_id: string;
+  title: string;
+  timeframe: GoalTimeframe;
+  target_type: GoalType;
+  target_value: number;
+  category?: string;
+  book_ids?: string[];
+  is_completed?: boolean;
+  created_at: string;
+}
+
 export interface BookChunk {
   id: string;
   book_id: string;

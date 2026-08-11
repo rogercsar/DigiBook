@@ -39,6 +39,10 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
   const renderTaskRef = useRef<any>(null);
   const secondsRef = useRef(0);
 
+  // Touch Swipe Gesture Refs
+  const touchStartXRef = useRef<number | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+
   useEffect(() => {
     secondsRef.current = readingSeconds;
   }, [readingSeconds]);
@@ -210,6 +214,60 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     }
   };
 
+  // 5. KEYBOARD NAVIGATION HANDLER (SETA DIREITA/ESQUERDA, PAGEDOWN/PAGEUP, ESPAÇO)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Ignore keypresses inside inputs or textareas
+      const active = document.activeElement;
+      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || (active as HTMLElement).isContentEditable)) {
+        return;
+      }
+
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+        e.preventDefault();
+        handleNextPage();
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        handlePrevPage();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [currentPage, totalPages]);
+
+  // 6. MOBILE TOUCH SWIPE GESTURES (DESLIZAR A TELA)
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 1) {
+      touchStartXRef.current = e.touches[0].clientX;
+      touchStartYRef.current = e.touches[0].clientY;
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null || touchStartYRef.current === null) return;
+
+    const touchEndX = e.changedTouches[0].clientX;
+    const touchEndY = e.changedTouches[0].clientY;
+
+    const deltaX = touchStartXRef.current - touchEndX;
+    const deltaY = touchStartYRef.current - touchEndY;
+
+    // Check for horizontal swipe gesture (min 40px distance and more horizontal than vertical)
+    if (Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY)) {
+      if (deltaX > 0) {
+        // Swiped left -> Next Page
+        handleNextPage();
+      } else {
+        // Swiped right -> Previous Page
+        handlePrevPage();
+      }
+    }
+
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+  };
+
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       containerRef.current?.requestFullscreen().catch(console.error);
@@ -229,6 +287,8 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
   return (
     <div
       ref={containerRef}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
       className={`min-h-screen flex flex-col justify-between ${bgClasses[themeMode]} transition-colors duration-300 relative select-none`}
     >
       
@@ -300,7 +360,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
 
       </header>
 
-      {/* MAXIMIZED CANVAS PDF VIEWING AREA */}
+      {/* MAXIMIZED CANVAS PDF VIEWING AREA WITH GESTURE SUPPORT */}
       <main className="flex-1 flex flex-col items-center justify-center p-2 sm:p-4 overflow-auto min-h-[calc(100vh-110px)] relative">
         
         {isLoading ? (
@@ -355,7 +415,8 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
           <button
             disabled={currentPage <= 1}
             onClick={handlePrevPage}
-            className="p-2 rounded-xl bg-white/10 text-white hover:bg-amber-500 hover:text-black transition-all disabled:opacity-30"
+            className="p-2 rounded-xl bg-white/10 text-white hover:bg-amber-500 hover:text-black transition-all disabled:opacity-30 cursor-pointer"
+            title="Página Anterior (Seta Esquerda / Deslizar Direita)"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -378,7 +439,8 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
           <button
             disabled={currentPage >= totalPages}
             onClick={handleNextPage}
-            className="p-2 rounded-xl bg-white/10 text-white hover:bg-amber-500 hover:text-black transition-all disabled:opacity-30"
+            className="p-2 rounded-xl bg-white/10 text-white hover:bg-amber-500 hover:text-black transition-all disabled:opacity-30 cursor-pointer"
+            title="Próxima Página (Seta Direita / Deslizar Esquerda)"
           >
             <ChevronRight className="w-4 h-4" />
           </button>

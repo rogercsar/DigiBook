@@ -4,6 +4,7 @@
 -- ==========================================
 
 -- 1. DROP EXISTING TABLES & POLICIES WITH CASCADE
+DROP TABLE IF EXISTS public.reading_goals CASCADE;
 DROP TABLE IF EXISTS public.reading_logs CASCADE;
 DROP TABLE IF EXISTS public.reading_progress CASCADE;
 DROP TABLE IF EXISTS public.book_chunks CASCADE;
@@ -66,12 +67,27 @@ CREATE TABLE public.book_chunks (
   content TEXT NOT NULL
 );
 
--- 7. ENABLE ROW LEVEL SECURITY & POLICIES
+-- 7. READING GOALS TABLE (METAS DE LEITURA)
+CREATE TABLE public.reading_goals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  timeframe TEXT NOT NULL, -- 'daily', 'weekly', 'monthly', 'annual'
+  target_type TEXT NOT NULL, -- 'time', 'pages', 'books'
+  target_value INTEGER NOT NULL,
+  category TEXT DEFAULT 'Todas',
+  book_ids TEXT[] DEFAULT '{}',
+  is_completed BOOLEAN DEFAULT false,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 8. ENABLE ROW LEVEL SECURITY & POLICIES
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.books ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reading_progress ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reading_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.book_chunks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reading_goals ENABLE ROW LEVEL SECURITY;
 
 -- POLICIES FOR PROFILES
 CREATE POLICY "Public profiles are viewable by everyone" ON public.profiles FOR SELECT USING (true);
@@ -99,31 +115,18 @@ CREATE POLICY "Chunks viewable by everyone" ON public.book_chunks FOR SELECT USI
 CREATE POLICY "Chunks insertable by everyone" ON public.book_chunks FOR INSERT WITH CHECK (true);
 CREATE POLICY "Chunks deletable by everyone" ON public.book_chunks FOR DELETE USING (true);
 
--- 8. SEED INITIAL REAL BOOKS (OPTIONAL SEED DATA)
-INSERT INTO public.books (id, title, author, category, description, summary, cover_url, file_url, pages_count, estimated_read_time_min)
-VALUES 
-(
-  'bk_codigos_milhao',
-  'Códigos do Milhão',
-  'Pablo Marçal',
-  'Desenvolvimento Pessoal',
-  'Um guia prático sobre mentalidade de prosperidade, inteligência emocional e chaves para desbloqueio financeiro.',
-  'Um guia prático sobre mentalidade de prosperidade, inteligência emocional e chaves para desbloqueio financeiro.',
-  'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80',
-  'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf',
-  162,
-  45
-),
-(
-  'bk_poder_habito',
-  'O Poder do Hábito',
-  'Charles Duhigg',
-  'Desenvolvimento Pessoal',
-  'Por que fazemos o que fazemos na vida e nos negócios. Uma investigação profunda sobre o loop do hábito: deixa, rotina e recompensa.',
-  'Por que fazemos o que fazemos na vida e nos negócios. Uma investigação profunda sobre o loop do hábito: deixa, rotina e recompensa.',
-  'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=600&q=80',
-  'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf',
-  408,
-  120
-)
+-- POLICIES FOR READING GOALS
+CREATE POLICY "Goals viewable by everyone" ON public.reading_goals FOR SELECT USING (true);
+CREATE POLICY "Goals insertable by everyone" ON public.reading_goals FOR INSERT WITH CHECK (true);
+CREATE POLICY "Goals updatable by everyone" ON public.reading_goals FOR UPDATE USING (true);
+CREATE POLICY "Goals deletable by everyone" ON public.reading_goals FOR DELETE USING (true);
+
+-- 9. STORAGE BUCKET CONFIGURATION FOR BOOKS & COVERS
+INSERT INTO storage.buckets (id, name, public) 
+VALUES ('books-pdf', 'books-pdf', true)
 ON CONFLICT (id) DO NOTHING;
+
+CREATE POLICY "Public storage view policy" ON storage.objects FOR SELECT USING (bucket_id = 'books-pdf');
+CREATE POLICY "Public storage insert policy" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'books-pdf');
+CREATE POLICY "Public storage update policy" ON storage.objects FOR UPDATE USING (bucket_id = 'books-pdf');
+CREATE POLICY "Public storage delete policy" ON storage.objects FOR DELETE USING (bucket_id = 'books-pdf');
