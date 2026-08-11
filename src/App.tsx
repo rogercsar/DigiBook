@@ -1,0 +1,123 @@
+import { useEffect, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { Navbar } from './components/Navbar';
+import { Sidebar } from './components/Sidebar';
+import { MobileNav } from './components/MobileNav';
+import { Login } from './pages/Login';
+import { Dashboard } from './pages/Dashboard';
+import { Books } from './pages/Books';
+import { BookDetail } from './pages/BookDetail';
+import { UploadBook } from './pages/UploadBook';
+import { Reader } from './pages/Reader';
+import { AIChat } from './pages/AIChat';
+import { Profile } from './pages/Profile';
+import type { UserProfile } from './types';
+import { apiService } from './lib/supabase';
+
+export function App() {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    async function checkAuth() {
+      try {
+        const currentUser = await apiService.getCurrentUser();
+        setUser(currentUser);
+      } catch (err) {
+        console.error('Error fetching auth user:', err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    checkAuth();
+  }, []);
+
+  const handleLogout = async () => {
+    await apiService.logout();
+    setUser(null);
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center text-gray-400">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
+          <span className="text-xs font-serif-title text-white font-bold">DigiBook Plataforma</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <BrowserRouter>
+      <Routes>
+        
+        {/* PUBLIC AUTH ROUTE */}
+        <Route
+          path="/login"
+          element={<Login onLoginSuccess={(u) => setUser(u)} />}
+        />
+
+        {/* FULLSCREEN READER ROUTE */}
+        <Route
+          path="/read/:id"
+          element={
+            user ? (
+              <Reader user={user} />
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+
+        {/* PROTECTED APP LAYOUT WITH FULL TOP HEADER & FIXED SIDEBAR */}
+        <Route
+          path="*"
+          element={
+            user ? (
+              <div className="min-h-screen bg-[#0b0d12] flex flex-col pb-16 md:pb-0 relative">
+                <Navbar user={user} onLogout={handleLogout} />
+                
+                <div className="flex-1 flex w-full px-3 sm:px-6 py-4 sm:py-6">
+                  {/* Fixed Sidebar on Desktop */}
+                  <Sidebar />
+
+                  {/* Main Page Content with Margin Offset for Fixed Sidebar */}
+                  <main className="flex-1 md:ml-64 px-1 sm:px-4 md:px-6 py-1 sm:py-2 overflow-x-hidden w-full">
+                    <Routes>
+                      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                      <Route path="/dashboard" element={<Dashboard user={user} />} />
+                      <Route path="/books" element={<Books user={user} />} />
+                      <Route path="/books/:id" element={<BookDetail user={user} />} />
+                      <Route path="/upload" element={<UploadBook user={user} />} />
+                      <Route path="/chat" element={<AIChat user={user} />} />
+                      <Route
+                        path="/profile"
+                        element={
+                          <Profile
+                            user={user}
+                            onUpdateUser={(u) => setUser(u)}
+                            onLogout={handleLogout}
+                          />
+                        }
+                      />
+                      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                    </Routes>
+                  </main>
+                </div>
+
+                {/* Mobile-First Bottom Navigation Bar */}
+                <MobileNav />
+              </div>
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+export default App;

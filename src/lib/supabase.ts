@@ -1,0 +1,458 @@
+import { createClient } from '@supabase/supabase-js';
+import type { Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk } from '../types';
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+function getLocalStore<T>(key: string, initial: T): T {
+  try {
+    const item = localStorage.getItem(`digibook_${key}`);
+    return item ? JSON.parse(item) : initial;
+  } catch {
+    return initial;
+  }
+}
+
+function setLocalStore<T>(key: string, value: T) {
+  try {
+    localStorage.setItem(`digibook_${key}`, JSON.stringify(value));
+  } catch (err) {
+    console.error('Error saving local storage:', err);
+  }
+}
+
+// Clean initial storage from old sample books if present
+const existingLocal = getLocalStore<Book[]>('books', []);
+const cleanedLocal = existingLocal.filter((b) => !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id));
+if (existingLocal.length !== cleanedLocal.length) {
+  setLocalStore('books', cleanedLocal);
+}
+
+export const apiService = {
+  // USER / AUTHENTICATION (SUPABASE AUTH)
+  async getCurrentUser(): Promise<UserProfile | null> {
+    try {
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (!authError && user) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (profile) return profile;
+
+        const newProfile: UserProfile = {
+          id: user.id,
+          email: user.email || '',
+          full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Leitor DigiBook',
+          avatar_url: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email || 'User')}`,
+          created_at: user.created_at || new Date().toISOString(),
+        };
+
+        await supabase.from('profiles').upsert([newProfile], { onConflict: 'id' });
+        setLocalStore('current_user', newProfile);
+        return newProfile;
+      }
+    } catch {}
+
+    return getLocalStore<UserProfile | null>('current_user', null);
+  },
+
+  async login(email: string, password: string): Promise<UserProfile> {
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Falha ao realizar login. Verifique seu e-mail e senha.');
+    }
+
+    const userProfile = await this.getCurrentUser();
+    if (!userProfile) {
+      throw new Error('Não foi possível carregar o perfil do usuário.');
+    }
+    return userProfile;
+  },
+
+  async register(email: string, fullName: string, password: string): Promise<UserProfile> {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: fullName,
+        },
+      },
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Falha ao criar conta. Tente utilizar outra senha ou e-mail.');
+    }
+
+    const user = data.user;
+    const newProfile: UserProfile = {
+      id: user?.id || 'usr_' + Date.now(),
+      email: user?.email || email,
+      full_name: fullName || email.split('@')[0],
+      avatar_url: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fullName)}`,
+      created_at: new Date().toISOString(),
+    };
+
+    try {
+      await supabase.from('profiles').upsert([newProfile], { onConflict: 'id' });
+    } catch {}
+
+    setLocalStore('current_user', newProfile);
+    return newProfile;
+  },
+
+  async updateProfile(userProfile: UserProfile): Promise<UserProfile> {
+    setLocalStore('current_user', userProfile);
+
+    try {
+      const { data } = await supabase
+        .from('profiles')
+        .upsert(
+          [
+            {
+              id: userProfile.id,
+              email: userProfile.email,
+              full_name: userProfile.full_name,
+              avatar_url: userProfile.avatar_url,
+              created_at: userProfile.created_at || new Date().toISOString(),
+            },
+          ],
+          { onConflict: 'id' }
+        )
+        .select();
+
+      if (data && data.length > 0) {
+        return data[0];
+      }
+    } catch (err) {
+      console.warn('Erro ao atualizar perfil no Supabase DB:', err);
+    }
+
+    return userProfile;
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await supabase.auth.signOut();
+    } catch {}
+    localStorage.removeItem('digibook_current_user');
+  },
+
+  // UPLOAD FILE (PDF OR AVATAR) TO SUPABASE BUCKET
+  async uploadFileToStorage(file: File, folder = 'pdfs'): Promise<string> {
+    try {
+      const fileExt = file.name.split('.').pop() || 'png';
+      const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
+      const filePath = `${folder}/${fileName}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('books-pdf')
+        .upload(filePath, file, {
+          cacheControl: '3600',
+          upsert: true,
+        });
+
+      if (!uploadError) {
+        const { data } = supabase.storage.from('books-pdf').getPublicUrl(filePath);
+        if (data?.publicUrl) {
+          return data.publicUrl;
+        }
+      }
+    } catch {}
+
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.readAsDataURL(file);
+    });
+  },
+
+  async uploadPDFToStorage(file: File): Promise<string> {
+    return this.uploadFileToStorage(file, 'pdfs');
+  },
+
+  // BOOKS
+  async getBooks(): Promise<Book[]> {
+    let supabaseBooks: Book[] = [];
+    try {
+      const { data, error } = await supabase
+        .from('books')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (!error && data) {
+        supabaseBooks = data;
+      }
+    } catch {}
+
+    const localBooks = getLocalStore<Book[]>('books', []).filter(
+      (b) => !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id)
+    );
+
+    const bookMap = new Map<string, Book>();
+    for (const b of localBooks) {
+      bookMap.set(b.id, b);
+    }
+    for (const b of supabaseBooks) {
+      if (!['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id)) {
+        bookMap.set(b.id, b);
+      }
+    }
+
+    return Array.from(bookMap.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  },
+
+  async getBookById(id: string): Promise<Book | null> {
+    const books = await this.getBooks();
+    return books.find((b) => b.id === id) || null;
+  },
+
+  async addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promise<Book> {
+    const newBook: Book = {
+      id: 'bk_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+      ...bookData,
+      created_at: new Date().toISOString(),
+    };
+
+    const localBooks = getLocalStore<Book[]>('books', []).filter(
+      (b) => !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id)
+    );
+    setLocalStore('books', [newBook, ...localBooks]);
+
+    try {
+      const { data, error } = await supabase
+        .from('books')
+        .insert([newBook])
+        .select();
+
+      if (!error && data && data.length > 0) {
+        return data[0];
+      }
+    } catch {}
+
+    return newBook;
+  },
+
+  async updateBook(id: string, updates: Partial<Book>): Promise<Book> {
+    const localBooks = getLocalStore<Book[]>('books', []);
+    const idx = localBooks.findIndex((b) => b.id === id);
+    let updatedBook: Book;
+
+    if (idx >= 0) {
+      updatedBook = { ...localBooks[idx], ...updates };
+      localBooks[idx] = updatedBook;
+      setLocalStore('books', localBooks);
+    } else {
+      const existing = await this.getBookById(id);
+      updatedBook = { ...existing!, ...updates };
+      setLocalStore('books', [updatedBook, ...localBooks]);
+    }
+
+    try {
+      const { data } = await supabase
+        .from('books')
+        .update(updates)
+        .eq('id', id)
+        .select();
+
+      if (data && data.length > 0) {
+        return data[0];
+      }
+    } catch {}
+
+    return updatedBook;
+  },
+
+  async deleteBook(id: string): Promise<void> {
+    const localBooks = getLocalStore<Book[]>('books', []);
+    setLocalStore('books', localBooks.filter((b) => b.id !== id));
+
+    const localProgresses = getLocalStore<ReadingProgress[]>('progress', []);
+    setLocalStore('progress', localProgresses.filter((p) => p.book_id !== id));
+
+    const localChunks = getLocalStore<BookChunk[]>('chunks', []);
+    setLocalStore('chunks', localChunks.filter((c) => c.book_id !== id));
+
+    try {
+      await supabase.from('book_chunks').delete().eq('book_id', id);
+      await supabase.from('reading_progress').delete().eq('book_id', id);
+      await supabase.from('reading_logs').delete().eq('book_id', id);
+      await supabase.from('books').delete().eq('id', id);
+    } catch (err) {
+      console.warn('Erro ao deletar livro do Supabase:', err);
+    }
+  },
+
+  // READING PROGRESS & LOGS (RESOLVED 409 CONFLICT VIA ONCONFLICT KEY)
+  async getReadingProgress(bookId: string, userId: string): Promise<ReadingProgress | null> {
+    try {
+      const { data } = await supabase
+        .from('reading_progress')
+        .select('*')
+        .eq('book_id', bookId)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (data) return data;
+    } catch {}
+
+    const progresses = getLocalStore<ReadingProgress[]>('progress', []);
+    return progresses.find((p) => p.book_id === bookId && p.user_id === userId) || null;
+  },
+
+  async saveReadingProgress(
+    userId: string,
+    bookId: string,
+    currentPage: number,
+    additionalSeconds: number,
+    totalPages: number
+  ): Promise<ReadingProgress> {
+    const isCompleted = currentPage >= totalPages;
+    const existing = await this.getReadingProgress(bookId, userId);
+    const totalTime = (existing?.total_time_seconds || 0) + additionalSeconds;
+
+    const updatedProgress: ReadingProgress = {
+      id: existing?.id || 'prg_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+      user_id: userId,
+      book_id: bookId,
+      current_page: currentPage,
+      is_completed: isCompleted,
+      total_time_seconds: totalTime,
+      last_read_at: new Date().toISOString(),
+    };
+
+    const localProgresses = getLocalStore<ReadingProgress[]>('progress', []);
+    const idx = localProgresses.findIndex((p) => p.book_id === bookId && p.user_id === userId);
+    if (idx >= 0) localProgresses[idx] = updatedProgress;
+    else localProgresses.push(updatedProgress);
+    setLocalStore('progress', localProgresses);
+
+    try {
+      await supabase.from('reading_progress').upsert([updatedProgress], {
+        onConflict: 'user_id,book_id',
+      });
+    } catch {}
+
+    await this.recordReadingLog(userId, bookId, additionalSeconds, 1);
+    return updatedProgress;
+  },
+
+  async recordReadingLog(userId: string, bookId: string, seconds: number, pages: number) {
+    if (seconds <= 0) return;
+    const today = new Date().toISOString().split('T')[0];
+    const log: ReadingLog = {
+      id: 'log_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+      user_id: userId,
+      book_id: bookId,
+      read_date: today,
+      duration_seconds: seconds,
+      pages_read: pages,
+      created_at: new Date().toISOString(),
+    };
+
+    try {
+      await supabase.from('reading_logs').insert([log]);
+    } catch {}
+  },
+
+  // DASHBOARD STATS CALCULATOR
+  async getDashboardStats(userId: string): Promise<DashboardStats> {
+    const books = await this.getBooks();
+    const localProgresses = getLocalStore<ReadingProgress[]>('progress', []);
+
+    let dbProgresses: ReadingProgress[] = [];
+    try {
+      const { data } = await supabase
+        .from('reading_progress')
+        .select('*')
+        .eq('user_id', userId);
+      if (data) dbProgresses = data;
+    } catch {}
+
+    const progressMap = new Map<string, ReadingProgress>();
+    for (const p of localProgresses) progressMap.set(p.book_id, p);
+    for (const p of dbProgresses) progressMap.set(p.book_id, p);
+
+    const progresses = Array.from(progressMap.values());
+
+    const totalBooks = books.length;
+    const totalSeconds = progresses.reduce((acc, curr) => acc + (curr.total_time_seconds || 0), 0);
+    const totalReadingTimeMinutes = Math.round(totalSeconds / 60);
+
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+    const oneWeekAgo = new Date();
+    oneWeekAgo.setDate(now.getDate() - 7);
+    const oneMonthAgo = new Date();
+    oneMonthAgo.setMonth(now.getMonth() - 1);
+
+    const completed = progresses.filter((p) => p.is_completed);
+
+    const booksReadToday = completed.filter((p) => p.last_read_at?.startsWith(todayStr)).length;
+    const booksReadThisWeek = completed.filter((p) => new Date(p.last_read_at) >= oneWeekAgo).length;
+    const booksReadThisMonth = completed.filter((p) => new Date(p.last_read_at) >= oneMonthAgo).length;
+
+    let totalUsers = 1;
+    try {
+      const { count } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
+      if (count) totalUsers = count;
+    } catch {}
+
+    return {
+      totalBooks,
+      totalReadingTimeMinutes,
+      booksReadToday,
+      booksReadThisWeek,
+      booksReadThisMonth,
+      totalRegisteredUsers: totalUsers,
+    };
+  },
+
+  // CHUNKS FOR AI RAG & SEARCH ALGORITHM
+  async saveBookChunks(bookId: string, chunks: { page_number: number; content: string }[]) {
+    if (chunks.length === 0) return;
+
+    const newChunks: BookChunk[] = chunks.map((c) => ({
+      id: 'chk_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+      book_id: bookId,
+      page_number: c.page_number,
+      content: c.content,
+    }));
+
+    const localChunks = getLocalStore<BookChunk[]>('chunks', []);
+    setLocalStore('chunks', [...localChunks, ...newChunks]);
+
+    try {
+      await supabase.from('book_chunks').insert(newChunks);
+    } catch {}
+  },
+
+  async getBookChunks(bookId?: string): Promise<BookChunk[]> {
+    let dbChunks: BookChunk[] = [];
+    try {
+      let query = supabase.from('book_chunks').select('*');
+      if (bookId) query = query.eq('book_id', bookId);
+      const { data } = await query;
+      if (data) dbChunks = data;
+    } catch {}
+
+    const localChunks = getLocalStore<BookChunk[]>('chunks', []);
+    const filteredLocal = bookId ? localChunks.filter((c) => c.book_id === bookId) : localChunks;
+
+    const chunkMap = new Map<string, BookChunk>();
+    for (const c of filteredLocal) chunkMap.set(c.id, c);
+    for (const c of dbChunks) chunkMap.set(c.id, c);
+
+    return Array.from(chunkMap.values());
+  }
+};
