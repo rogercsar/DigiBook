@@ -54,7 +54,6 @@ export const Books: React.FC<BooksProps> = ({ user }) => {
 
   const handleBookUpdated = (updatedBook: Book) => {
     setBooks((prev) => prev.map((b) => (b.id === updatedBook.id ? { ...b, ...updatedBook } : b)));
-    // Also refresh categories
     apiService.getCategories().then((cats) => setCategories(['Todas', ...cats]));
   };
 

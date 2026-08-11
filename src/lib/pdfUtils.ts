@@ -5,6 +5,8 @@ import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
 export interface ParsedPDF {
+  title?: string;
+  author?: string;
   pagesCount: number;
   estimatedReadTimeMin: number;
   extractedSummary: string;
@@ -14,10 +16,9 @@ export interface ParsedPDF {
 }
 
 /**
- * Extracts metadata, full text, page count, cover thumbnail, and chunks from an uploaded PDF File
+ * Extracts metadata, full text, page count, cover thumbnail, and chunks from an ArrayBuffer
  */
-export async function parsePDFFile(file: File): Promise<ParsedPDF> {
-  const arrayBuffer = await file.arrayBuffer();
+export async function parsePDFArrayBuffer(arrayBuffer: ArrayBuffer): Promise<ParsedPDF> {
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
   const pdfDoc = await loadingTask.promise;
 
@@ -74,6 +75,26 @@ export async function parsePDFFile(file: File): Promise<ParsedPDF> {
     }
   }
 
+  // 3. Smart Title & Author Extraction from Page 1 & Page 2 text
+  let extractedTitle = '';
+  let extractedAuthor = '';
+
+  const page1Content = chunks.find((c) => c.page_number === 1)?.content || '';
+  const page2Content = chunks.find((c) => c.page_number === 2)?.content || '';
+  const initialText = (page1Content + ' ' + page2Content).trim();
+
+  if (initialText) {
+    const obraMatch = initialText.match(/Sobre\s+a\s+obra:\s*([^.\n]+)/i);
+    if (obraMatch && obraMatch[1]) {
+      extractedTitle = obraMatch[1].trim();
+    }
+
+    const authorMatch = initialText.match(/(?:por|autor:?)\s+([A-ZÀ-Ú][a-zà-ú]+\s+[A-ZÀ-Ú][a-zà-ú]+)/i);
+    if (authorMatch && authorMatch[1]) {
+      extractedAuthor = authorMatch[1].trim();
+    }
+  }
+
   // Calculate estimated reading time: average 200 words per minute
   const totalWords = fullText.split(/\s+/).filter(Boolean).length;
   const estimatedReadTimeMin = totalWords > 50
@@ -92,6 +113,8 @@ export async function parsePDFFile(file: File): Promise<ParsedPDF> {
   }
 
   return {
+    title: extractedTitle,
+    author: extractedAuthor,
     pagesCount,
     estimatedReadTimeMin,
     extractedSummary,
@@ -99,6 +122,17 @@ export async function parsePDFFile(file: File): Promise<ParsedPDF> {
     rawText: fullText,
     coverDataUrl,
   };
+}
+
+export async function parsePDFFile(file: File): Promise<ParsedPDF> {
+  const arrayBuffer = await file.arrayBuffer();
+  return parsePDFArrayBuffer(arrayBuffer);
+}
+
+export async function parsePDFFromUrl(url: string): Promise<ParsedPDF> {
+  const res = await fetch(url);
+  const arrayBuffer = await res.arrayBuffer();
+  return parsePDFArrayBuffer(arrayBuffer);
 }
 
 /**

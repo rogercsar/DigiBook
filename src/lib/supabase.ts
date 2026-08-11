@@ -73,9 +73,15 @@ const INITIAL_REAL_BOOKS: Book[] = [
   },
 ];
 
-// Clean initial storage from old sample mock books if present
+// Clean initial storage from old sample mock books or auto-generated raw timestamp items if present
 const existingLocal = getLocalStore<Book[]>('books', []);
-const cleanedLocal = existingLocal.filter((b) => !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id));
+const cleanedLocal = existingLocal.filter(
+  (b) =>
+    !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id) &&
+    !b.id.startsWith('bk_stg_') &&
+    !/^\d{10,}_/.test(b.title)
+);
+
 if (existingLocal.length !== cleanedLocal.length) {
   setLocalStore('books', cleanedLocal);
 }
@@ -263,12 +269,17 @@ export const apiService = {
         .order('created_at', { ascending: false });
 
       if (!error && data) {
-        supabaseBooks = data;
+        supabaseBooks = data.filter(
+          (b) => !b.id.startsWith('bk_stg_') && !/^\d{10,}_/.test(b.title)
+        );
       }
     } catch {}
 
     let localBooks = getLocalStore<Book[]>('books', []).filter(
-      (b) => !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id)
+      (b) =>
+        !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id) &&
+        !b.id.startsWith('bk_stg_') &&
+        !/^\d{10,}_/.test(b.title)
     );
 
     // If both Supabase and Local Storage are completely empty, restore initial real books
@@ -291,19 +302,9 @@ export const apiService = {
       }
     }
 
-    // Sync any missing books into Supabase Postgres in background
-    const finalBooks = Array.from(bookMap.values()).sort(
+    return Array.from(bookMap.values()).sort(
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
-
-    const supabaseIds = new Set(supabaseBooks.map((b) => b.id));
-    for (const b of finalBooks) {
-      if (!supabaseIds.has(b.id)) {
-        void supabase.from('books').upsert([b], { onConflict: 'id' });
-      }
-    }
-
-    return finalBooks;
   },
 
   async getBookById(id: string): Promise<Book | null> {
