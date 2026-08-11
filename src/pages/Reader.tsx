@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { 
   ArrowLeft, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Clock, Bot,
-  Maximize, Minimize, Eye, EyeOff, Bookmark, Plus, Trash2, X
+  Maximize, Minimize, Eye, EyeOff, Bookmark, Plus, Trash2, X, Sparkles
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -16,6 +16,13 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
 interface ReaderProps {
   user: UserProfile | null;
+}
+
+interface TextItemOverlay {
+  text: string;
+  left: number;
+  top: number;
+  fontSize: number;
 }
 
 export const Reader: React.FC<ReaderProps> = ({ user }) => {
@@ -34,6 +41,10 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isZenMode, setIsZenMode] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
+
+  // Text Overlay Layer for Interactive Mouse Selection
+  const [pageTextItems, setPageTextItems] = useState<TextItemOverlay[]>([]);
+  const [selectedTextPopup, setSelectedTextPopup] = useState<{ text: string; x: number; y: number } | null>(null);
 
   // Notes & Highlights Drawer State
   const [showNotesDrawer, setShowNotesDrawer] = useState(false);
@@ -133,7 +144,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     return () => clearInterval(timer);
   }, []);
 
-  // 3. Render Page Canvas
+  // 3. Render Page Canvas & Interactive Text Selection Layer
   useEffect(() => {
     if (!pdfDoc || !canvasRef.current) return;
 
@@ -166,6 +177,23 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
         renderTaskRef.current = page.render(renderContext);
         await renderTaskRef.current.promise;
 
+        // Extract Text Content for Selectable Transparent Overlay
+        try {
+          const textContent = await page.getTextContent();
+          const items: TextItemOverlay[] = textContent.items.map((item: any) => {
+            const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+            return {
+              text: item.str,
+              left: tx[4],
+              top: tx[5] - (item.height || 12) * scale,
+              fontSize: Math.max(10, Math.sqrt(tx[0] * tx[0] + tx[1] * tx[1])),
+            };
+          });
+          setPageTextItems(items);
+        } catch {
+          setPageTextItems([]);
+        }
+
       } catch (err: any) {
         if (err.name !== 'RenderingCancelledException') {
           console.warn('PDF Page Render Error:', err);
@@ -180,7 +208,40 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     };
   }, [pdfDoc, currentPage, scale]);
 
-  // 4. Save Reading Progress on Page Change
+  // 4. TEXT SELECTION DETECTOR (POPUP TOOLTIP WHEN USER SELECTS TEXT ON PDF)
+  useEffect(() => {
+    const handleMouseUp = (e: MouseEvent) => {
+      const selection = window.getSelection();
+      if (selection && selection.toString().trim().length > 1) {
+        const text = selection.toString().trim();
+        setSelectedTextPopup({
+          text,
+          x: Math.min(window.innerWidth - 220, Math.max(20, e.clientX - 100)),
+          y: Math.max(20, e.clientY - 60),
+        });
+      }
+    };
+
+    document.addEventListener('mouseup', handleMouseUp);
+    return () => document.removeEventListener('mouseup', handleMouseUp);
+  }, []);
+
+  const handleConfirmSelectedHighlight = async () => {
+    if (!selectedTextPopup || !book || !user) return;
+    const textToHighlight = selectedTextPopup.text;
+
+    await apiService.addHighlight(user.id, book.id, currentPage, textToHighlight);
+    setSelectedTextPopup(null);
+    window.getSelection()?.removeAllRanges();
+
+    // Reload highlights & open drawer
+    await loadHighlightsAndNotes(book.id, user.id);
+    setShowNotesDrawer(true);
+    setActiveTab('highlights');
+    confetti({ particleCount: 50, spread: 50, origin: { y: 0.8 } });
+  };
+
+  // 5. Save Reading Progress on Page Change
   useEffect(() => {
     if (!book || !user) return;
 
@@ -221,6 +282,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     if (currentPage < totalPages) {
       const nextPage = currentPage + 1;
       setCurrentPage(nextPage);
+      setSelectedTextPopup(null);
       if (nextPage === totalPages && !isCompleted) {
         setIsCompleted(true);
         confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
@@ -231,10 +293,11 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
   const handlePrevPage = () => {
     if (currentPage > 1) {
       setCurrentPage(currentPage - 1);
+      setSelectedTextPopup(null);
     }
   };
 
-  // 5. KEYBOARD NAVIGATION & ESCAPE ZEN MODE HANDLER
+  // 6. KEYBOARD NAVIGATION & ESCAPE ZEN MODE HANDLER
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const active = document.activeElement;
@@ -260,7 +323,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [currentPage, totalPages, isZenMode]);
 
-  // 6. MOBILE TOUCH SWIPE GESTURES
+  // 7. MOBILE TOUCH SWIPE GESTURES
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 1) {
       touchStartXRef.current = e.touches[0].clientX;
@@ -299,7 +362,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     }
   };
 
-  // Add Highlight Handler
+  // Add Highlight Handler Manual Input
   const handleAddHighlight = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newHighlightInput.trim() || !book || !user) return;
@@ -333,6 +396,22 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
       className={`min-h-screen flex flex-col justify-between ${bgClasses[themeMode]} transition-colors duration-300 relative select-none`}
     >
       
+      {/* 📍 FLOATING POPUP TOOLTIP WHEN USER SELECTS TEXT ON PDF */}
+      {selectedTextPopup && (
+        <div
+          style={{ top: `${selectedTextPopup.y}px`, left: `${selectedTextPopup.x}px` }}
+          className="fixed z-[150] animate-fadeIn"
+        >
+          <button
+            onClick={handleConfirmSelectedHighlight}
+            className="px-4 py-2 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs shadow-2xl flex items-center gap-2 border border-amber-400 cursor-pointer transform hover:scale-105 transition-all"
+          >
+            <Bookmark className="w-4 h-4 fill-black text-black" />
+            <span>📌 Grifar Texto Selecionado</span>
+          </button>
+        </div>
+      )}
+
       {/* 🧘 ZEN MODE OVERLAY BUTTON WHEN ACTIVE */}
       {isZenMode && (
         <div className="fixed top-4 right-4 z-[100] animate-fadeIn">
@@ -440,7 +519,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
         </header>
       )}
 
-      {/* MAXIMIZED CANVAS PDF VIEWING AREA */}
+      {/* MAXIMIZED CANVAS PDF VIEWING AREA WITH SELECTABLE TEXT OVERLAY */}
       <main className="flex-1 flex flex-col items-center justify-center p-2 sm:p-4 overflow-auto min-h-[calc(100vh-110px)] relative">
         
         {isLoading ? (
@@ -459,8 +538,36 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
             </button>
           </div>
         ) : (
-          <div className="relative flex flex-col items-center shadow-2xl rounded-xl overflow-hidden border border-white/10 max-w-full my-auto transition-all">
+          <div className="relative flex flex-col items-center shadow-2xl rounded-xl overflow-hidden border border-white/10 max-w-full my-auto transition-all group">
+            {/* CANVAS RENDER */}
             <canvas ref={canvasRef} className="max-w-full h-auto block" />
+
+            {/* INTERACTIVE SELECTABLE TRANSPARENT TEXT OVERLAY LAYER */}
+            {canvasRef.current && pageTextItems.length > 0 && (
+              <div
+                className="absolute inset-0 pointer-events-auto select-text overflow-hidden"
+                style={{ width: canvasRef.current.width, height: canvasRef.current.height }}
+              >
+                {pageTextItems.map((item, idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      position: 'absolute',
+                      left: `${item.left}px`,
+                      top: `${item.top}px`,
+                      fontSize: `${item.fontSize}px`,
+                      color: 'transparent',
+                      whiteSpace: 'pre',
+                      cursor: 'text',
+                      userSelect: 'text',
+                      lineHeight: '1',
+                    }}
+                  >
+                    {item.text}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -508,9 +615,15 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
             {activeTab === 'highlights' && (
               <div className="flex flex-col gap-4">
                 
+                {/* INSTRUCTION TIP */}
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Selecione qualquer texto diretamente na página com o cursor para grifar instantaneamente!</span>
+                </div>
+
                 {/* ADD HIGHLIGHT FORM */}
                 <form onSubmit={handleAddHighlight} className="flex flex-col gap-2 p-3.5 rounded-2xl bg-black/40 border border-white/10">
-                  <span className="text-[11px] font-semibold text-gray-300">Grifar Trecho na Página {currentPage}</span>
+                  <span className="text-[11px] font-semibold text-gray-300">Grifar Trecho Manualmente (Pág. {currentPage})</span>
                   <input
                     type="text"
                     required
