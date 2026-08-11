@@ -41,7 +41,39 @@ const DEFAULT_CATEGORIES = [
   'Outros',
 ];
 
-// Clean initial storage from old sample books if present
+// Initial default real books if database and local storage are empty
+const INITIAL_REAL_BOOKS: Book[] = [
+  {
+    id: 'bk_codigos_milhao',
+    title: 'Códigos do Milhão',
+    author: 'Pablo Marçal',
+    category: 'Desenvolvimento Pessoal',
+    description: 'Um guia prático sobre mentalidade de prosperidade, inteligência emocional e chaves para desbloqueio financeiro.',
+    summary: 'Um guia prático sobre mentalidade de prosperidade, inteligência emocional e chaves para desbloqueio financeiro.',
+    cover_url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80',
+    file_url: 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf',
+    pages_count: 162,
+    estimated_read_time_min: 45,
+    is_public: true,
+    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+  },
+  {
+    id: 'bk_poder_habito',
+    title: 'O Poder do Hábito',
+    author: 'Charles Duhigg',
+    category: 'Desenvolvimento Pessoal',
+    description: 'Por que fazemos o que fazemos na vida e nos negócios. Uma investigação profunda sobre o loop do hábito: deixa, rotina e recompensa.',
+    summary: 'Por que fazemos o que fazemos na vida e nos negócios. Uma investigação profunda sobre o loop do hábito: deixa, rotina e recompensa.',
+    cover_url: 'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=600&q=80',
+    file_url: 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf',
+    pages_count: 408,
+    estimated_read_time_min: 120,
+    is_public: true,
+    created_at: new Date(Date.now() - 86400000).toISOString(),
+  },
+];
+
+// Clean initial storage from old sample mock books if present
 const existingLocal = getLocalStore<Book[]>('books', []);
 const cleanedLocal = existingLocal.filter((b) => !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id));
 if (existingLocal.length !== cleanedLocal.length) {
@@ -235,9 +267,15 @@ export const apiService = {
       }
     } catch {}
 
-    const localBooks = getLocalStore<Book[]>('books', []).filter(
+    let localBooks = getLocalStore<Book[]>('books', []).filter(
       (b) => !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id)
     );
+
+    // If both Supabase and Local Storage are completely empty, restore initial real books
+    if (supabaseBooks.length === 0 && localBooks.length === 0) {
+      localBooks = INITIAL_REAL_BOOKS;
+      setLocalStore('books', INITIAL_REAL_BOOKS);
+    }
 
     const bookMap = new Map<string, Book>();
 
@@ -253,19 +291,19 @@ export const apiService = {
       }
     }
 
-    // Sync any local-only books back to Supabase if DB was reset
-    if (supabaseBooks.length >= 0) {
-      const supabaseIds = new Set(supabaseBooks.map((b) => b.id));
-      for (const b of localBooks) {
-        if (!supabaseIds.has(b.id)) {
-          void supabase.from('books').insert([b]);
-        }
+    // Sync any missing books into Supabase Postgres in background
+    const finalBooks = Array.from(bookMap.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+
+    const supabaseIds = new Set(supabaseBooks.map((b) => b.id));
+    for (const b of finalBooks) {
+      if (!supabaseIds.has(b.id)) {
+        void supabase.from('books').upsert([b], { onConflict: 'id' });
       }
     }
 
-    return Array.from(bookMap.values()).sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
+    return finalBooks;
   },
 
   async getBookById(id: string): Promise<Book | null> {

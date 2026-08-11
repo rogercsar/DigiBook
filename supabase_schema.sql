@@ -1,5 +1,5 @@
 -- ==========================================
--- DIGIBOOK PLATFORM SCHEMA (SUPABASE POSTGRES)
+-- DIBOOK PLATFORM SCHEMA (SUPABASE POSTGRES)
 -- Copy and run this script in Supabase SQL Editor
 -- ==========================================
 
@@ -98,3 +98,32 @@ CREATE POLICY "Logs insertable by everyone" ON public.reading_logs FOR INSERT WI
 CREATE POLICY "Chunks viewable by everyone" ON public.book_chunks FOR SELECT USING (true);
 CREATE POLICY "Chunks insertable by everyone" ON public.book_chunks FOR INSERT WITH CHECK (true);
 CREATE POLICY "Chunks deletable by everyone" ON public.book_chunks FOR DELETE USING (true);
+
+-- 8. SEED INITIAL REAL BOOKS (OPTIONAL SEED DATA)
+INSERT INTO public.books (id, title, author, category, description, summary, cover_url, file_url, pages_count, estimated_read_time_min)
+VALUES 
+(
+  'bk_codigos_milhao',
+  'Códigos do Milhão',
+  'Pablo Marçal',
+  'Desenvolvimento Pessoal',
+  'Um guia prático sobre mentalidade de prosperidade, inteligência emocional e chaves para desbloqueio financeiro.',
+  'Um guia prático sobre mentalidade de prosperidade, inteligência emocional e chaves para desbloqueio financeiro.',
+  'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80',
+  'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf',
+  162,
+  45
+),
+(
+  'bk_poder_habito',
+  'O Poder do Hábito',
+  'Charles Duhigg',
+  'Desenvolvimento Pessoal',
+  'Por que fazemos o que fazemos na vida e nos negócios. Uma investigação profunda sobre o loop do hábito: deixa, rotina e recompensa.',
+  'Por que fazemos o que fazemos na vida e nos negócios. Uma investigação profunda sobre o loop do hábito: deixa, rotina e recompensa.',
+  'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=600&q=80',
+  'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf',
+  408,
+  120
+)
+ON CONFLICT (id) DO NOTHING;
