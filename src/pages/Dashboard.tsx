@@ -70,7 +70,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
               Olá, {user?.full_name?.split(' ')[0] || 'Leitor'}!
             </h1>
             <p className="text-xs text-gray-400 font-light mt-1 max-w-xl leading-relaxed">
-              Bem-vindo ao seu painel conceitual do DigiBook. Acompanhe sua evolução de leitura, métricas diárias e consulte seus livros salvos no Supabase.
+              Bem-vindo ao seu painel conceitual do DiBook. Acompanhe sua evolução de leitura, métricas diárias e consulte seus livros salvos no Supabase.
             </p>
           </div>
 

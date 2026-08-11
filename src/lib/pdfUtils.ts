@@ -88,7 +88,7 @@ export async function parsePDFFile(file: File): Promise<ParsedPDF> {
       ? cleanSnippet.substring(0, 450) + '...'
       : cleanSnippet;
   } else {
-    extractedSummary = `Livro em formato PDF composto por ${pagesCount} páginas. O conteúdo está pronto para leitura e análise interativa através do assistente de inteligência artificial da plataforma DigiBook.`;
+    extractedSummary = `Livro em formato PDF composto por ${pagesCount} páginas. O conteúdo está pronto para leitura e análise interativa através do assistente de inteligência artificial da plataforma DiBook.`;
   }
 
   return {

@@ -21,7 +21,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user, onLogout }) => {
         </div>
         <div className="flex flex-col">
           <span className="font-serif-title text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-1">
-            Digi<span className="text-amber-400">Book</span>
+            Di<span className="text-amber-400">Book</span>
           </span>
           <span className="text-[10px] text-gray-400 -mt-1 font-light hidden sm:inline">Leitura PDF & IA</span>
         </div>

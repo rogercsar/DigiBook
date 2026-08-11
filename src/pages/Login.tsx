@@ -57,7 +57,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
             </div>
           </div>
           <h1 className="font-serif-title text-3xl font-bold text-white tracking-tight">
-            Digi<span className="text-amber-400">Book</span>
+            Di<span className="text-amber-400">Book</span>
           </h1>
           <p className="text-xs text-gray-400 font-light mt-1 max-w-xs">
             Sua biblioteca inteligente em PDF conectada diretamente ao Supabase com assistente de IA.

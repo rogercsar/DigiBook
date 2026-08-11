@@ -155,7 +155,7 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
 
         <div className="flex flex-col gap-1 flex-1">
           <h2 className="font-serif-title text-2xl sm:text-3xl font-bold text-white">
-            {fullName || 'Leitor DigiBook'}
+            {fullName || 'Leitor DiBook'}
           </h2>
           <span className="text-xs text-gray-400 font-light flex items-center justify-center sm:justify-start gap-1.5">
             <Mail className="w-3.5 h-3.5 text-amber-400" />

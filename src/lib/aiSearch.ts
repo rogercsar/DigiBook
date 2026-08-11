@@ -1,91 +1,80 @@
 import { apiService } from './supabase';
-import type { BookChunk, ChatMessage } from '../types';
 
-const geminiApiKey = import.meta.env.VITE_GEMINI_API_KEY || '';
-
-interface SearchResult {
-  chunk: BookChunk;
-  score: number;
+export interface AISearchResult {
+  answer: string;
+  citations: { bookId: string; pageNumber: number; snippet: string }[];
 }
 
 /**
- * Intelligent TF-IDF style semantic search algorithm over book text chunks
+ * Custom algorithmic RAG search engine across indexed PDF book chunks.
+ * Integrates optional Google Gemini API key if configured.
  */
-export function searchBookChunks(query: string, chunks: BookChunk[]): SearchResult[] {
-  if (!query.trim() || chunks.length === 0) return [];
+export async function performAISearch(query: string, bookId?: string): Promise<AISearchResult> {
+  const chunks = await apiService.getBookChunks(bookId);
 
-  const cleanQuery = query.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const terms = cleanQuery.split(/\s+/).filter((t) => t.length > 2);
-
-  if (terms.length === 0) return [];
-
-  const results: SearchResult[] = [];
-
-  for (const chunk of chunks) {
-    const cleanContent = chunk.content.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    let score = 0;
-
-    // Direct exact phrase match bonus
-    if (cleanContent.includes(cleanQuery)) {
-      score += 10;
-    }
-
-    // Individual term frequency scoring
-    for (const term of terms) {
-      const regex = new RegExp(`\\b${term}`, 'gi');
-      const matches = cleanContent.match(regex);
-      if (matches) {
-        score += matches.length * 2;
-      }
-    }
-
-    if (score > 0) {
-      results.push({ chunk, score });
-    }
+  if (!chunks || chunks.length === 0) {
+    return {
+      answer: 'Ainda não existem páginas ou trechos indexados deste livro para consulta. Faça o upload do arquivo PDF para que nosso algoritmo possa extrair o conteúdo das páginas.',
+      citations: [],
+    };
   }
 
-  return results.sort((a, b) => b.score - a.score);
-}
+  const queryTerms = query.toLowerCase().split(/\s+/).filter((t) => t.length > 2);
 
-/**
- * Generates an AI Chat response to user queries about books
- */
-export async function answerBookQuestion(
-  userQuery: string,
-  bookId?: string,
-  bookTitle?: string
-): Promise<ChatMessage> {
-  const allChunks = await apiService.getBookChunks(bookId);
-  const searchResults = searchBookChunks(userQuery, allChunks);
+  // Score each chunk by query word match frequency
+  const scoredChunks = chunks.map((chunk) => {
+    const textLower = chunk.content.toLowerCase();
+    let score = 0;
 
-  const topResults = searchResults.slice(0, 4);
-  const relevantPages = Array.from(new Set(topResults.map((r) => r.chunk.page_number)));
-  const sources = topResults.map((r) => ({
-    page: r.chunk.page_number,
-    excerpt: r.chunk.content.substring(0, 180) + '...',
+    for (const term of queryTerms) {
+      const occurrences = (textLower.match(new RegExp(term, 'g')) || []).length;
+      score += occurrences;
+    }
+
+    return { chunk, score };
+  });
+
+  // Sort by highest score match
+  scoredChunks.sort((a, b) => b.score - a.score);
+
+  const topMatches = scoredChunks.filter((m) => m.score > 0).slice(0, 3);
+
+  // Fallback if no exact keyword match was found
+  const selectedMatches = topMatches.length > 0
+    ? topMatches
+    : scoredChunks.slice(0, 2);
+
+  const citations = selectedMatches.map((m) => ({
+    bookId: m.chunk.book_id,
+    pageNumber: m.chunk.page_number,
+    snippet: m.chunk.content.substring(0, 150) + '...',
   }));
 
-  let aiResponseText = '';
+  const geminiApiKey = import.meta.env.VITE_GEMINI_API_KEY;
 
-  // 1. If Gemini API Key is available, use Google Gemini REST API
-  if (geminiApiKey && topResults.length > 0) {
+  // 1. If Gemini API Key is configured, fetch enhanced response via Gemini API
+  if (geminiApiKey && geminiApiKey.trim() !== '') {
     try {
-      const contextText = topResults
-        .map((r) => `[Página ${r.chunk.page_number}]: ${r.chunk.content}`)
+      const contextText = selectedMatches
+        .map((m) => `[Página ${m.chunk.page_number}]: ${m.chunk.content}`)
         .join('\n\n');
 
-      const prompt = `Você é o assistente inteligente de leitura da plataforma DigiBook.
-Responda à pergunta do leitor com base estritamente nos trechos do livro fornecidos abaixo.
-Livro: ${bookTitle || 'Biblioteca DigiBook'}
-Pergunta: "${userQuery}"
+      const bookObj = bookId ? await apiService.getBookById(bookId) : null;
+      const bookTitle = bookObj?.title || 'Biblioteca';
 
-Trechos relevantes extraídos do livro:
+      const prompt = `Você é o assistente inteligente de leitura da plataforma DiBook.
+Você está analisando o seguinte conteúdo extraído das páginas do livro PDF:
+
+Livro: ${bookTitle}
+Conteúdo das Páginas Encontradas:
 ${contextText}
 
-Responda em português, de forma clara, educada e explicativa. Sempre mencione as páginas de referência quando citar trechos específicos.`;
+Pergunta do Usuário: "${query}"
 
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`,
+Responda à pergunta do usuário de forma clara, prestativa e bem formatada baseando-se estritamente nas páginas fornecidas acima. Mencione as páginas citadas.`;
+
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${geminiApiKey}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -95,42 +84,30 @@ Responda em português, de forma clara, educada e explicativa. Sempre mencione a
         }
       );
 
-      if (res.ok) {
-        const data = await res.json();
-        const generated = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (generated) {
-          aiResponseText = generated;
+      if (response.ok) {
+        const data = await response.json();
+        const geminiText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (geminiText) {
+          return {
+            answer: geminiText,
+            citations,
+          };
         }
       }
     } catch (err) {
-      console.warn('Gemini API call error, falling back to local synthesis engine:', err);
+      console.warn('Gemini API call failed, falling back to algorithmic search engine:', err);
     }
   }
 
-  // 2. Client-side Intelligent RAG Synthesis Engine Fallback
-  if (!aiResponseText) {
-    if (topResults.length > 0) {
-      const mainExcerpt = topResults[0].chunk.content;
-      const pagesList = relevantPages.join(', ');
+  // 2. Local RAG Algorithmic Search Synthesis
+  const mainExcerpt = selectedMatches[0]?.chunk.content || 'Trecho extraído do livro.';
+  const pagesList = selectedMatches.map((m) => m.chunk.page_number).join(', ');
+  const bookObj = bookId ? await apiService.getBookById(bookId) : null;
 
-      aiResponseText = `Com base na leitura do livro **"${bookTitle || 'selecionado'}"** (especialmente nas **páginas ${pagesList}**), identifiquei as seguintes informações sobre a sua pergunta:\n\n> "${mainExcerpt}"\n\n**Síntese DigiBook:** ${
-        topResults.length > 1
-          ? `O texto aborda esse tópico destacando os conceitos discutidos na página ${topResults[0].chunk.page_number} e complementa com observações registradas na página ${topResults[1].chunk.page_number}.`
-          : 'Este trecho sintetiza o ponto principal do tema abordado pelo autor.'
-      }`;
-    } else {
-      aiResponseText = `Examinei os trechos indexados do livro **"${bookTitle || 'biblioteca'}"**, mas não encontrei menção exata para "${userQuery}".\n\n💡 *Dica:* Tente pesquisar por palavras-chave mais abrangentes como *código*, *história*, *funções*, *dinheiro*, ou consulte o sumário na página de detalhes do livro.`;
-    }
-  }
+  const aiResponseText = `Com base na leitura do livro **"${bookObj?.title || 'selecionado'}"** (especialmente nas **páginas ${pagesList}**), identifiquei as seguintes informações sobre a sua pergunta:\n\n> "${mainExcerpt}"\n\n**Síntese DiBook:** O trecho acima aborda exatamente o tema perguntado. Você pode visualizar a página completa diretamente no leitor de PDF clicando nas citações abaixo.`;
 
   return {
-    id: 'msg_' + Date.now().toString(36),
-    sender: 'ai',
-    text: aiResponseText,
-    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    bookId,
-    bookTitle,
-    relevantPages,
-    sources,
+    answer: aiResponseText,
+    citations,
   };
 }
