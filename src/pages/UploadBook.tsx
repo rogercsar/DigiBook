@@ -18,7 +18,7 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
   const [summary, setSummary] = useState('');
   const [customCoverUrl, setCustomCoverUrl] = useState('');
   const [parsedData, setParsedData] = useState<ParsedPDF | null>(null);
-  
+
   // Categories State
   const [categories, setCategories] = useState<string[]>([]);
   const [showAddCategory, setShowAddCategory] = useState(false);
@@ -65,7 +65,7 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
 
     setErrorMsg('');
     setFile(selectedFile);
-    
+
     // Auto-fill title from filename
     const cleanTitle = selectedFile.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' ');
     setTitle(cleanTitle);
@@ -177,7 +177,7 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
 
   return (
     <div className="max-w-4xl mx-auto flex flex-col gap-6 pb-12">
-      
+
       {/* HEADER */}
       <div className="glass-panel p-6 rounded-3xl bg-[#131722] border border-white/10 shadow-xl flex items-center justify-between">
         <div className="flex items-center gap-3.5">
@@ -206,16 +206,15 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
 
       {/* FORM & DROPZONE */}
       <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-        
+
         {/* DRAG & DROP ZONE */}
         <div
           onDragOver={handleDragOver}
           onDrop={handleDrop}
-          className={`glass-panel p-8 sm:p-12 rounded-3xl bg-[#131722] border-2 border-dashed transition-all flex flex-col items-center justify-center text-center gap-4 cursor-pointer relative overflow-hidden group ${
-            file
-              ? 'border-amber-500/50 bg-amber-500/5'
-              : 'border-white/15 hover:border-amber-500/40 hover:bg-white/[0.02]'
-          }`}
+          className={`glass-panel p-8 sm:p-12 rounded-3xl bg-[#131722] border-2 border-dashed transition-all flex flex-col items-center justify-center text-center gap-4 cursor-pointer relative overflow-hidden group ${file
+            ? 'border-amber-500/50 bg-amber-500/5'
+            : 'border-white/15 hover:border-amber-500/40 hover:bg-white/[0.02]'
+            }`}
         >
           <input
             type="file"
@@ -313,9 +312,9 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
 
         {/* METADATA FIELDS */}
         <div className="glass-panel p-6 sm:p-8 rounded-3xl bg-[#131722] border border-white/10 flex flex-col gap-6">
-          
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            
+
             {/* TITLE */}
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-semibold text-gray-300">Título da Obra *</label>
@@ -428,10 +427,10 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
             <Upload className="w-4 h-4 text-black" />
             <span>
               {isUploading
-                ? 'Enviando PDF e Indexando no Supabase Storage...'
+                ? 'Enviando PDF...'
                 : isParsing
-                ? 'Extraindo Conteúdo das Páginas...'
-                : 'Salvar Livro na Biblioteca Publica'}
+                  ? 'Extraindo Conteúdo das Páginas...'
+                  : 'Salvar Livro na Biblioteca Publica'}
             </span>
           </button>
 
