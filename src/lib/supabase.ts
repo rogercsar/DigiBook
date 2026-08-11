@@ -29,6 +29,24 @@ function setLocalStore<T>(key: string, value: T) {
   }
 }
 
+// Maps JS Book object to clean PostgreSQL columns (filtering out non-column keys like is_public or user_progress)
+function toDbBook(book: Partial<Book>) {
+  const dbObj: Record<string, any> = {};
+  if (book.id !== undefined) dbObj.id = book.id;
+  if (book.user_id !== undefined) dbObj.user_id = book.user_id;
+  if (book.title !== undefined) dbObj.title = book.title;
+  if (book.author !== undefined) dbObj.author = book.author;
+  if (book.category !== undefined) dbObj.category = book.category;
+  if (book.description !== undefined) dbObj.description = book.description;
+  if (book.summary !== undefined) dbObj.summary = book.summary;
+  if (book.cover_url !== undefined) dbObj.cover_url = book.cover_url;
+  if (book.file_url !== undefined) dbObj.file_url = book.file_url;
+  if (book.pages_count !== undefined) dbObj.pages_count = book.pages_count;
+  if (book.estimated_read_time_min !== undefined) dbObj.estimated_read_time_min = book.estimated_read_time_min;
+  if (book.created_at !== undefined) dbObj.created_at = book.created_at;
+  return dbObj;
+}
+
 // Default initial category list
 const DEFAULT_CATEGORIES = [
   'Ficção',
@@ -331,9 +349,10 @@ export const apiService = {
     }
 
     try {
+      const dbPayload = toDbBook(newBook);
       const { data, error } = await supabase
         .from('books')
-        .insert([newBook])
+        .insert([dbPayload])
         .select();
 
       if (!error && data && data.length > 0) {
@@ -364,9 +383,10 @@ export const apiService = {
     }
 
     try {
+      const dbPayload = toDbBook(updates);
       const { data } = await supabase
         .from('books')
-        .update(updates)
+        .update(dbPayload)
         .eq('id', id)
         .select();
 
@@ -537,7 +557,7 @@ export const apiService = {
     setLocalStore('chunks', [...localChunks, ...newChunks]);
 
     try {
-      await supabase.from('book_chunks').insert(newChunks);
+      await supabase.from('book_chunks').upsert(newChunks, { onConflict: 'id' });
     } catch {}
   },
 
