@@ -300,29 +300,42 @@ export const apiService = {
         !/^\d{10,}_/.test(b.title)
     );
 
-    // If both Supabase and Local Storage are completely empty, restore initial real books
-    if (supabaseBooks.length === 0 && localBooks.length === 0) {
-      localBooks = INITIAL_REAL_BOOKS;
-      setLocalStore('books', INITIAL_REAL_BOOKS);
-    }
-
+    // Deduplicate by ID and by file_url to prevent duplicate cards
     const bookMap = new Map<string, Book>();
+    const seenUrls = new Set<string>();
 
-    // Add local books first
-    for (const b of localBooks) {
-      bookMap.set(b.id, b);
-    }
-
-    // Merge Supabase books
+    // 1. Add Supabase DB books first (authoritative)
     for (const b of supabaseBooks) {
-      if (!['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id)) {
+      if (!bookMap.has(b.id) && (!b.file_url || !seenUrls.has(b.file_url))) {
         bookMap.set(b.id, b);
+        if (b.file_url) seenUrls.add(b.file_url);
       }
     }
 
-    return Array.from(bookMap.values()).sort(
+    // 2. Add local books if not already in Supabase
+    for (const b of localBooks) {
+      if (!bookMap.has(b.id) && (!b.file_url || !seenUrls.has(b.file_url))) {
+        bookMap.set(b.id, b);
+        if (b.file_url) seenUrls.add(b.file_url);
+      }
+    }
+
+    // 3. Fallback to default real books if no books at all
+    if (bookMap.size === 0) {
+      for (const b of INITIAL_REAL_BOOKS) {
+        bookMap.set(b.id, b);
+      }
+      setLocalStore('books', INITIAL_REAL_BOOKS);
+    }
+
+    // Clean up local store to stay in sync with deduplicated list
+    const resultBooks = Array.from(bookMap.values()).sort(
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
+
+    setLocalStore('books', resultBooks);
+
+    return resultBooks;
   },
 
   async getBookById(id: string): Promise<Book | null> {
