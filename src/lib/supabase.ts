@@ -321,7 +321,7 @@ export async function sendPasswordResetEmail(email: string): Promise<void> {
   }
 
   const origin = window.location.origin || `${window.location.protocol}//${window.location.host}`;
-  const redirectUrl = `${origin}/login`;
+  const redirectUrl = `${origin}/reset-password`;
 
   const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
     redirectTo: redirectUrl,

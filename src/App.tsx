@@ -4,6 +4,7 @@ import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { MobileNav } from './components/MobileNav';
 import { Login } from './pages/Login';
+import { ResetPassword } from './pages/ResetPassword';
 import { Dashboard } from './pages/Dashboard';
 import { Books } from './pages/Books';
 import { BookDetail } from './pages/BookDetail';
@@ -59,10 +60,10 @@ export default function App() {
     );
   }
 
-  // If recovery token arrives at root / or any route other than /login, auto-redirect natively preserving hash
-  if (isRecoveryMode && !window.location.pathname.startsWith('/login')) {
+  // If recovery token arrives at root / or any route other than /reset-password, auto-redirect natively to /reset-password
+  if (isRecoveryMode && !window.location.pathname.startsWith('/reset-password')) {
     sessionStorage.setItem('dibook_recovery_mode', 'true');
-    window.location.replace('/login' + window.location.search + window.location.hash);
+    window.location.replace('/reset-password' + window.location.search + window.location.hash);
     return null;
   }
 
@@ -70,10 +71,14 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         
-        {/* PUBLIC AUTH ROUTE */}
+        {/* PUBLIC AUTH ROUTES */}
         <Route
           path="/login"
           element={<Login onLoginSuccess={(u) => setUser(u)} />}
+        />
+        <Route
+          path="/reset-password"
+          element={<ResetPassword onLoginSuccess={(u) => setUser(u)} />}
         />
 
         {/* STANDARD FULLSCREEN READER ROUTE */}
