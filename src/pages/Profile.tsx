@@ -163,7 +163,7 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
           </div>
           <span className="text-xs text-gray-400 font-light flex items-center justify-center sm:justify-start gap-1.5">
             <Mail className="w-3.5 h-3.5 text-amber-400" />
-            {user.email}
+            {user.email && !user.email.includes('@dibook.local') ? user.email : 'E-mail não informado'}
           </span>
           <span className="text-[11px] text-gray-500 font-light flex items-center justify-center sm:justify-start gap-1.5 mt-1">
             <Calendar className="w-3.5 h-3.5 text-indigo-400" />

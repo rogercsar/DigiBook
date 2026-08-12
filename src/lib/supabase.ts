@@ -118,14 +118,29 @@ export async function ensureProfileInDb(
 ): Promise<void> {
   if (!userId) return;
   try {
-    const dbProfile = {
+    const dbPayload: Record<string, any> = {
       id: userId,
-      email: email || `${userId.replace(/[^a-zA-Z0-9]/g, '')}@dibook.local`,
       full_name: fullName || 'Leitor DiBook',
       avatar_url: avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fullName || 'User')}`,
-      created_at: new Date().toISOString(),
     };
-    await supabase.from('profiles').upsert([dbProfile], { onConflict: 'id' });
+
+    if (email && !email.includes('@dibook.local')) {
+      dbPayload.email = email;
+    }
+
+    const { data: existing } = await supabase.from('profiles').select('id, email').eq('id', userId).maybeSingle();
+    if (!existing) {
+      dbPayload.created_at = new Date().toISOString();
+      if (!dbPayload.email) {
+        dbPayload.email = email || `${userId.replace(/[^a-zA-Z0-9]/g, '')}@dibook.local`;
+      }
+      await supabase.from('profiles').insert([dbPayload]);
+    } else {
+      if (email && !email.includes('@dibook.local') && (!existing.email || existing.email.includes('@dibook.local'))) {
+        dbPayload.email = email;
+      }
+      await supabase.from('profiles').update(dbPayload).eq('id', userId);
+    }
   } catch (err) {
     console.warn('Erro ao garantir perfil no Supabase:', err);
   }
@@ -278,13 +293,22 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
         .eq('id', user.id)
         .maybeSingle();
 
-      if (profile) return profile;
+      const realEmail = user.email || '';
+
+      if (profile) {
+        if (realEmail && (!profile.email || profile.email.includes('@dibook.local') || profile.email !== realEmail)) {
+          profile.email = realEmail;
+          await supabase.from('profiles').update({ email: realEmail }).eq('id', user.id);
+        }
+        setLocalStore('current_user', profile);
+        return profile;
+      }
 
       const newProfile: UserProfile = {
         id: user.id,
-        email: user.email || '',
-        full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Leitor DiBook',
-        avatar_url: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email || 'User')}`,
+        email: realEmail,
+        full_name: user.user_metadata?.full_name || realEmail.split('@')[0] || 'Leitor DiBook',
+        avatar_url: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.user_metadata?.full_name || 'User')}`,
         created_at: user.created_at || new Date().toISOString(),
       };
 
