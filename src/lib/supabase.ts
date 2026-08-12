@@ -314,6 +314,32 @@ export async function login(email: string, password: string): Promise<UserProfil
   return userProfile;
 }
 
+export async function sendPasswordResetEmail(email: string): Promise<void> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail) {
+    throw new Error('Informe um endereço de e-mail válido.');
+  }
+
+  const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+    redirectTo: `${window.location.origin}/login`,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Erro ao enviar e-mail de redefinição de senha.');
+  }
+}
+
+export async function updatePassword(newPassword: string): Promise<void> {
+  if (!newPassword || newPassword.length < 6) {
+    throw new Error('A nova senha deve conter pelo menos 6 caracteres.');
+  }
+
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) {
+    throw new Error(error.message || 'Erro ao atualizar a senha.');
+  }
+}
+
 export async function register(email: string, fullName: string, password: string): Promise<UserProfile> {
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -1695,6 +1721,8 @@ export const apiService = {
   getCurrentUser,
   login,
   register,
+  sendPasswordResetEmail,
+  updatePassword,
   updateProfile,
   logout,
   uploadFileToStorage,

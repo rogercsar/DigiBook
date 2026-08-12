@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, Lock, Mail, User, ArrowRight } from 'lucide-react';
+import { BookOpen, Lock, Mail, User, ArrowRight, KeyRound, CheckCircle2, ArrowLeft } from 'lucide-react';
 import { apiService } from '../lib/supabase';
 import type { UserProfile } from '../types';
 
@@ -8,33 +8,62 @@ interface LoginProps {
   onLoginSuccess: (user: UserProfile) => void;
 }
 
+type AuthMode = 'login' | 'register' | 'forgot' | 'reset_password';
+
 export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
-  const [isRegister, setIsRegister] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   const navigate = useNavigate();
 
+  useEffect(() => {
+    // Check if user came from password recovery link in email (#type=recovery or access_token)
+    const hash = window.location.hash;
+    if (hash.includes('type=recovery') || hash.includes('access_token')) {
+      setAuthMode('reset_password');
+    }
+  }, []);
+
+  const handleTabChange = (mode: 'login' | 'register') => {
+    setAuthMode(mode);
+    setErrorMsg('');
+    setSuccessMsg('');
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) return;
     setLoading(true);
     setErrorMsg('');
+    setSuccessMsg('');
 
     try {
-      let user: UserProfile;
-      if (isRegister) {
-        user = await apiService.register(email, fullName || email.split('@')[0], password);
-      } else {
-        user = await apiService.login(email, password);
+      if (authMode === 'login') {
+        const user = await apiService.login(email, password);
+        onLoginSuccess(user);
+        navigate('/dashboard');
+      } else if (authMode === 'register') {
+        const user = await apiService.register(email, fullName || email.split('@')[0], password);
+        onLoginSuccess(user);
+        navigate('/dashboard');
+      } else if (authMode === 'forgot') {
+        await apiService.sendPasswordResetEmail(email);
+        setSuccessMsg('E-mail de redefinição enviado com sucesso! Verifique sua caixa de entrada e pasta de spam.');
+      } else if (authMode === 'reset_password') {
+        await apiService.updatePassword(newPassword);
+        setSuccessMsg('Sua senha foi redefinida com sucesso! Você já pode acessar a plataforma.');
+        setTimeout(() => {
+          setAuthMode('login');
+          setSuccessMsg('');
+        }, 3000);
       }
-      onLoginSuccess(user);
-      navigate('/dashboard');
     } catch (err: any) {
-      setErrorMsg(err.message || 'Erro ao realizar autenticação no Supabase. Verifique suas credenciais.');
+      setErrorMsg(err.message || 'Ocorreu um erro na autenticação. Verifique os dados fornecidos.');
     } finally {
       setLoading(false);
     }
@@ -67,37 +96,74 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         {/* CARD CONTAINER */}
         <div className="glass-panel p-8 rounded-3xl border border-white/10 bg-[#131722]/90 shadow-2xl">
           
-          {/* TAB SELECTOR */}
-          <div className="flex bg-black/40 p-1 rounded-xl mb-6 border border-white/5">
-            <button
-              type="button"
-              onClick={() => setIsRegister(false)}
-              className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all ${
-                !isRegister ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-gray-200'
-              }`}
-            >
-              Entrar
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsRegister(true)}
-              className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all ${
-                isRegister ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-gray-200'
-              }`}
-            >
-              Criar Conta
-            </button>
-          </div>
+          {/* TAB SELECTOR (ONLY SHOW FOR LOGIN / REGISTER) */}
+          {(authMode === 'login' || authMode === 'register') && (
+            <div className="flex bg-black/40 p-1 rounded-xl mb-6 border border-white/5">
+              <button
+                type="button"
+                onClick={() => handleTabChange('login')}
+                className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  authMode === 'login' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-gray-200'
+                }`}
+              >
+                Entrar
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTabChange('register')}
+                className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  authMode === 'register' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-gray-200'
+                }`}
+              >
+                Criar Conta
+              </button>
+            </div>
+          )}
 
+          {/* FORGOT PASSWORD HEADER */}
+          {authMode === 'forgot' && (
+            <div className="flex flex-col items-center text-center mb-6">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mb-3">
+                <KeyRound className="w-6 h-6 text-amber-400" />
+              </div>
+              <h2 className="text-lg font-serif-title font-bold text-white">Recuperar Senha</h2>
+              <p className="text-xs text-gray-400 font-light mt-1">
+                Digite seu e-mail cadastrado e enviaremos um link para você redefinir sua senha.
+              </p>
+            </div>
+          )}
+
+          {/* RESET PASSWORD HEADER */}
+          {authMode === 'reset_password' && (
+            <div className="flex flex-col items-center text-center mb-6">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mb-3">
+                <Lock className="w-6 h-6 text-emerald-400" />
+              </div>
+              <h2 className="text-lg font-serif-title font-bold text-white">Definir Nova Senha</h2>
+              <p className="text-xs text-gray-400 font-light mt-1">
+                Digite sua nova senha abaixo para atualizar suas credenciais no Supabase.
+              </p>
+            </div>
+          )}
+
+          {/* ERROR ALERT */}
           {errorMsg && (
             <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-300 text-xs">
               {errorMsg}
             </div>
           )}
 
+          {/* SUCCESS ALERT */}
+          {successMsg && (
+            <div className="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <span>{successMsg}</span>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             
-            {isRegister && (
+            {authMode === 'register' && (
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium text-gray-300">Nome Completo</label>
                 <div className="relative">
@@ -114,50 +180,107 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
               </div>
             )}
 
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-gray-300">Endereço de E-mail</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-gray-500 absolute left-3.5 top-3" />
-                <input
-                  type="email"
-                  required
-                  placeholder="seuemail@exemplo.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/50 transition-colors"
-                />
+            {(authMode === 'login' || authMode === 'register' || authMode === 'forgot') && (
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-gray-300">Endereço de E-mail</label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-gray-500 absolute left-3.5 top-3" />
+                  <input
+                    type="email"
+                    required
+                    placeholder="seuemail@exemplo.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/50 transition-colors"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-gray-300">Senha</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-gray-500 absolute left-3.5 top-3" />
-                <input
-                  type="password"
-                  required
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/50 transition-colors"
-                />
+            {(authMode === 'login' || authMode === 'register') && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-gray-300">Senha</label>
+                  {authMode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('forgot');
+                        setErrorMsg('');
+                        setSuccessMsg('');
+                      }}
+                      className="text-[11px] text-amber-400 hover:text-amber-300 hover:underline cursor-pointer font-medium"
+                    >
+                      Esqueci minha senha
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-gray-500 absolute left-3.5 top-3" />
+                  <input
+                    type="password"
+                    required
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/50 transition-colors"
+                  />
+                </div>
               </div>
-            </div>
+            )}
+
+            {authMode === 'reset_password' && (
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-gray-300">Nova Senha</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-gray-500 absolute left-3.5 top-3" />
+                  <input
+                    type="password"
+                    required
+                    placeholder="Mínimo 6 caracteres"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/50 transition-colors"
+                  />
+                </div>
+              </div>
+            )}
 
             <button
               type="submit"
               disabled={loading}
-              className="mt-2 w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+              className="mt-2 w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
             >
               {loading ? (
-                <span>Acessando Supabase...</span>
+                <span>Processando...</span>
               ) : (
                 <>
-                  <span>{isRegister ? 'Finalizar Cadastro' : 'Acessar Plataforma'}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <span>
+                    {authMode === 'login' && 'Acessar Plataforma'}
+                    {authMode === 'register' && 'Finalizar Cadastro'}
+                    {authMode === 'forgot' && 'Enviar Link de Recuperação'}
+                    {authMode === 'reset_password' && 'Atualizar Senha'}
+                  </span>
+                  <ArrowRight className="w-4 h-4 text-black" />
                 </>
               )}
             </button>
+
+            {authMode === 'forgot' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setErrorMsg('');
+                  setSuccessMsg('');
+                }}
+                className="w-full py-2.5 rounded-xl border border-white/10 text-xs font-semibold text-gray-400 hover:text-white hover:bg-white/5 flex items-center justify-center gap-1.5 transition-all cursor-pointer mt-1"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Voltar ao Login</span>
+              </button>
+            )}
+
           </form>
 
         </div>
