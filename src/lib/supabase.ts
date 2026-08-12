@@ -118,28 +118,56 @@ export async function ensureProfileInDb(
 ): Promise<void> {
   if (!userId) return;
   try {
-    const dbPayload: Record<string, any> = {
-      id: userId,
-      full_name: fullName || 'Leitor DiBook',
-      avatar_url: avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fullName || 'User')}`,
-    };
+    const { data: existing } = await supabase
+      .from('profiles')
+      .select('id, full_name, avatar_url, email')
+      .eq('id', userId)
+      .maybeSingle();
 
-    if (email && !email.includes('@dibook.local')) {
-      dbPayload.email = email;
-    }
-
-    const { data: existing } = await supabase.from('profiles').select('id, email').eq('id', userId).maybeSingle();
     if (!existing) {
-      dbPayload.created_at = new Date().toISOString();
-      if (!dbPayload.email) {
-        dbPayload.email = email || `${userId.replace(/[^a-zA-Z0-9]/g, '')}@dibook.local`;
-      }
-      await supabase.from('profiles').insert([dbPayload]);
+      const cleanName = fullName && fullName.trim() !== '' && fullName !== 'Leitor DiBook' ? fullName : 'Leitor DiBook';
+      const cleanEmail = email && !email.includes('@dibook.local') ? email : `${userId.replace(/[^a-zA-Z0-9]/g, '')}@dibook.local`;
+      const cleanAvatar = avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(cleanName)}`;
+
+      const newDbProfile = {
+        id: userId,
+        full_name: cleanName,
+        avatar_url: cleanAvatar,
+        email: cleanEmail,
+        created_at: new Date().toISOString(),
+      };
+      await supabase.from('profiles').insert([newDbProfile]);
     } else {
-      if (email && !email.includes('@dibook.local') && (!existing.email || existing.email.includes('@dibook.local'))) {
-        dbPayload.email = email;
+      const updatePayload: Record<string, any> = {};
+
+      if (
+        fullName &&
+        fullName.trim() !== '' &&
+        fullName !== 'Leitor DiBook' &&
+        (existing.full_name === 'Leitor DiBook' || !existing.full_name || existing.full_name !== fullName)
+      ) {
+        updatePayload.full_name = fullName;
       }
-      await supabase.from('profiles').update(dbPayload).eq('id', userId);
+
+      if (
+        avatarUrl &&
+        !avatarUrl.includes('seed=User') &&
+        (existing.avatar_url?.includes('seed=User') || !existing.avatar_url || existing.avatar_url !== avatarUrl)
+      ) {
+        updatePayload.avatar_url = avatarUrl;
+      }
+
+      if (
+        email &&
+        !email.includes('@dibook.local') &&
+        (!existing.email || existing.email.includes('@dibook.local') || existing.email !== email)
+      ) {
+        updatePayload.email = email;
+      }
+
+      if (Object.keys(updatePayload).length > 0) {
+        await supabase.from('profiles').update(updatePayload).eq('id', userId);
+      }
     }
   } catch (err) {
     console.warn('Erro ao garantir perfil no Supabase:', err);
@@ -294,12 +322,27 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
         .maybeSingle();
 
       const realEmail = user.email || '';
+      const localUser = getLocalStore<UserProfile | null>('current_user', null);
+      const authName = user.user_metadata?.full_name;
+      const realName = (authName && authName !== 'Leitor DiBook') ? authName : (localUser?.full_name && localUser.full_name !== 'Leitor DiBook' ? localUser.full_name : null);
 
       if (profile) {
+        const updates: Record<string, any> = {};
+
         if (realEmail && (!profile.email || profile.email.includes('@dibook.local') || profile.email !== realEmail)) {
           profile.email = realEmail;
-          await supabase.from('profiles').update({ email: realEmail }).eq('id', user.id);
+          updates.email = realEmail;
         }
+
+        if (realName && (profile.full_name === 'Leitor DiBook' || !profile.full_name)) {
+          profile.full_name = realName;
+          updates.full_name = realName;
+        }
+
+        if (Object.keys(updates).length > 0) {
+          await supabase.from('profiles').update(updates).eq('id', user.id);
+        }
+
         setLocalStore('current_user', profile);
         return profile;
       }
@@ -307,8 +350,8 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
       const newProfile: UserProfile = {
         id: user.id,
         email: realEmail,
-        full_name: user.user_metadata?.full_name || realEmail.split('@')[0] || 'Leitor DiBook',
-        avatar_url: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.user_metadata?.full_name || 'User')}`,
+        full_name: realName || realEmail.split('@')[0] || 'Leitor DiBook',
+        avatar_url: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(realName || realEmail || 'User')}`,
         created_at: user.created_at || new Date().toISOString(),
       };
 
@@ -425,6 +468,11 @@ export async function updateProfile(userProfile: UserProfile): Promise<UserProfi
   setLocalStore('current_user', userProfile);
 
   try {
+    if (userProfile.full_name && userProfile.full_name !== 'Leitor DiBook') {
+      await supabase.auth.updateUser({
+        data: { full_name: userProfile.full_name },
+      });
+    }
     const { data } = await supabase
       .from('profiles')
       .upsert(
