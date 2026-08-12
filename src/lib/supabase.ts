@@ -897,25 +897,42 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
   return resultGroups;
 }
 
-async function saveGroupMemberToDb(member: GroupMember): Promise<void> {
+async function saveGroupMemberToDb(member: GroupMember, groupObj?: ReadingGroup): Promise<void> {
   try {
     if (member.user_id) {
       await ensureProfileInDb(member.user_id, member.user_name, member.user_avatar);
     }
 
     if (member.group_id) {
-      const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
-      const parentGroup = localGroups.find((g) => g.id === member.group_id);
-      if (parentGroup) await ensureGroupInDb(parentGroup);
+      let gToEnsure = groupObj;
+      if (!gToEnsure) {
+        const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+        gToEnsure = localGroups.find((g) => g.id === member.group_id);
+      }
+      if (gToEnsure) {
+        await ensureGroupInDb(gToEnsure);
+      }
     }
 
     const dbPayload = toDbGroupMember(member);
-    const { error: upsertErr } = await supabase
+    const { error: insertErr } = await supabase
       .from('group_members')
-      .upsert([dbPayload], { onConflict: 'group_id,user_id' });
+      .insert([dbPayload]);
 
-    if (upsertErr) {
-      console.warn('Aviso ao dar upsert de membro no DB:', upsertErr);
+    if (insertErr) {
+      const { error: updateErr } = await supabase
+        .from('group_members')
+        .update({
+          user_name: member.user_name,
+          user_avatar: member.user_avatar,
+          role: member.role,
+        })
+        .eq('group_id', member.group_id)
+        .eq('user_id', member.user_id);
+
+      if (updateErr) {
+        console.warn('Aviso ao atualizar membro no DB:', updateErr);
+      }
     }
   } catch (err) {
     console.warn('Aviso ao salvar membro no DB:', err);
@@ -961,7 +978,7 @@ export async function createReadingGroup(
     await ensureProfileInDb(owner.id, owner.full_name, owner.avatar_url, owner.email);
     const dbGroupPayload = toDbReadingGroup(newGroup);
     await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
-    await saveGroupMemberToDb(newMember);
+    await saveGroupMemberToDb(newMember, newGroup);
   } catch (err) {
     console.warn('Erro ao inserir grupo no DB:', err);
   }
@@ -1032,20 +1049,22 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
       is_private: true,
       created_at: new Date().toISOString(),
     };
-
-    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
-    setLocalStore('groups', [group, ...localGroups]);
   }
 
   if (!group) {
     throw new Error('Código de convite inválido ou clube não encontrado. Verifique o código e tente novamente.');
   }
 
+  const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+  if (!localGroups.some((g) => g.id === group!.id)) {
+    setLocalStore('groups', [group, ...localGroups]);
+  }
+
   await ensureProfileInDb(user.id, user.full_name, user.avatar_url, user.email);
   await ensureGroupInDb(group);
 
   const member: GroupMember = {
-    id: 'gmb_' + Date.now().toString(36),
+    id: 'gmb_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
     group_id: group.id,
     user_id: user.id,
     user_name: user.full_name,
@@ -1055,11 +1074,15 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
   };
 
   const localMembers = getLocalStore<GroupMember[]>('group_members', []);
-  if (!localMembers.some((m) => m.group_id === group!.id && m.user_id === user.id)) {
+  const existingIdx = localMembers.findIndex((m) => m.group_id === group!.id && m.user_id === user.id);
+  if (existingIdx >= 0) {
+    localMembers[existingIdx] = member;
+    setLocalStore('group_members', localMembers);
+  } else {
     setLocalStore('group_members', [member, ...localMembers]);
   }
 
-  await saveGroupMemberToDb(member);
+  await saveGroupMemberToDb(member, group);
 
   return group;
 }

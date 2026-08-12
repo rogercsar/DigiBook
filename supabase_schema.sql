@@ -195,10 +195,12 @@ CREATE POLICY "Groups deletable" ON public.reading_groups FOR DELETE USING (true
 
 CREATE POLICY "Group members viewable" ON public.group_members FOR SELECT USING (true);
 CREATE POLICY "Group members insertable" ON public.group_members FOR INSERT WITH CHECK (true);
+CREATE POLICY "Group members updatable" ON public.group_members FOR UPDATE USING (true);
 CREATE POLICY "Group members deletable" ON public.group_members FOR DELETE USING (true);
 
 CREATE POLICY "Group books viewable" ON public.group_books FOR SELECT USING (true);
 CREATE POLICY "Group books insertable" ON public.group_books FOR INSERT WITH CHECK (true);
+CREATE POLICY "Group books updatable" ON public.group_books FOR UPDATE USING (true);
 CREATE POLICY "Group books deletable" ON public.group_books FOR DELETE USING (true);
 
 CREATE POLICY "Books viewable by everyone" ON public.books FOR SELECT USING (true);
@@ -213,6 +215,7 @@ CREATE POLICY "Reviews deletable" ON public.book_reviews FOR DELETE USING (true)
 
 CREATE POLICY "Discussions viewable" ON public.group_discussions FOR SELECT USING (true);
 CREATE POLICY "Discussions insertable" ON public.group_discussions FOR INSERT WITH CHECK (true);
+CREATE POLICY "Discussions updatable" ON public.group_discussions FOR UPDATE USING (true);
 CREATE POLICY "Discussions deletable" ON public.group_discussions FOR DELETE USING (true);
 
 CREATE POLICY "Progress viewable" ON public.reading_progress FOR SELECT USING (true);
