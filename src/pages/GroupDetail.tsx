@@ -336,11 +336,11 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
                   </div>
 
                   <Link
-                    to={`/read/${b.id}`}
+                    to={`/groups/${group.id}/read/${b.id}`}
                     className="w-full py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-md"
                   >
                     <BookOpen className="w-4 h-4" />
-                    <span>Ler Obra</span>
+                    <span>Entrar na Sala de Leitura do Clube</span>
                   </Link>
                 </div>
               ))}

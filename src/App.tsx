@@ -12,6 +12,7 @@ import { ReadingGoals } from './pages/ReadingGoals';
 import { ReadingGroups } from './pages/ReadingGroups';
 import { GroupDetail } from './pages/GroupDetail';
 import { Reader } from './pages/Reader';
+import { GroupReader } from './pages/GroupReader';
 import { AIChat } from './pages/AIChat';
 import { Profile } from './pages/Profile';
 import type { UserProfile } from './types';
@@ -61,12 +62,24 @@ export default function App() {
           element={<Login onLoginSuccess={(u) => setUser(u)} />}
         />
 
-        {/* FULLSCREEN READER ROUTE */}
+        {/* STANDARD FULLSCREEN READER ROUTE */}
         <Route
           path="/read/:id"
           element={
             user ? (
               <Reader user={user} />
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+
+        {/* EXCLUSIVE GROUP CO-READING ROOM ROUTE */}
+        <Route
+          path="/groups/:groupId/read/:bookId"
+          element={
+            user ? (
+              <GroupReader user={user} />
             ) : (
               <Navigate to="/login" replace />
             )
