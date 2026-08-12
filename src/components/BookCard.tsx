@@ -41,6 +41,11 @@ export const BookCard: React.FC<BookCardProps> = ({ book, user = null, onBookDel
   const [isDeletingLoading, setIsDeletingLoading] = useState(false);
 
   useEffect(() => {
+    setCurrentBook(book);
+    setImgError(false);
+  }, [book]);
+
+  useEffect(() => {
     async function loadCats() {
       const catList = await apiService.getCategories();
       setCategories(catList);
@@ -76,6 +81,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, user = null, onBookDel
     try {
       const uploadedUrl = await apiService.uploadFileToStorage(file, 'covers');
       setEditCoverUrl(uploadedUrl);
+      setImgError(false);
     } catch (err) {
       console.error('Erro ao enviar imagem de capa:', err);
     } finally {
@@ -97,6 +103,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, user = null, onBookDel
       });
 
       setCurrentBook(updated);
+      setImgError(false);
       if (onBookUpdated) onBookUpdated(updated);
       setIsEditing(false);
     } catch (err) {
@@ -138,19 +145,26 @@ export const BookCard: React.FC<BookCardProps> = ({ book, user = null, onBookDel
               className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 opacity-90 group-hover:opacity-100"
             />
           ) : (
-            <div className="w-full h-full p-6 bg-gradient-to-br from-[#1e2330] via-[#151924] to-[#0c0e14] border-b border-white/10 flex flex-col justify-between items-start text-left relative">
-              <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center mb-2">
-                <BookOpen className="w-4 h-4" />
+            <div className="w-full h-full p-5 bg-gradient-to-br from-amber-950/40 via-[#181d2a] to-[#0c0e14] border-b border-amber-500/20 flex flex-col justify-between items-start text-left relative overflow-hidden group-hover:scale-105 transition-transform duration-500">
+              <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent pointer-events-none" />
+              
+              <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center justify-center shadow-md">
+                <BookOpen className="w-5 h-5" />
               </div>
-              <div className="flex flex-col gap-1">
-                <h4 className="font-serif-title text-base font-bold text-white line-clamp-2 leading-tight">
+
+              <div className="flex flex-col gap-1.5 z-10 my-auto">
+                <h4 className="font-serif-title text-base font-bold text-white line-clamp-2 leading-snug tracking-tight group-hover:text-amber-300 transition-colors">
                   {currentBook.title}
                 </h4>
-                <span className="text-[11px] text-gray-400 font-light">{currentBook.author}</span>
+                <span className="text-[11px] text-gray-300 font-medium">por {currentBook.author}</span>
               </div>
-              <div className="w-full pt-2 border-t border-white/10 flex justify-between text-[10px] text-amber-400/80 font-mono">
-                <span>DiBook PDF</span>
-                <span>{currentBook.pages_count} pág</span>
+
+              <div className="w-full pt-2 border-t border-white/10 flex items-center justify-between text-[10px] text-amber-400 font-mono z-10">
+                <span className="flex items-center gap-1 font-bold">
+                  <BookOpen className="w-3 h-3 text-amber-400" />
+                  DiBook PDF
+                </span>
+                <span>{currentBook.pages_count || 1} pág</span>
               </div>
             </div>
           )}
