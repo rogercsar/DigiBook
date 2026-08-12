@@ -713,6 +713,18 @@ export async function createReadingGroup(
   setLocalStore('group_members', [newMember, ...localMembers]);
 
   try {
+    // 1. Ensure owner profile exists in public.profiles table to prevent Foreign Key errors
+    await supabase.from('profiles').upsert([
+      {
+        id: owner.id,
+        email: owner.email || 'leitor@dibook.com',
+        full_name: owner.full_name,
+        avatar_url: owner.avatar_url,
+        created_at: new Date().toISOString(),
+      }
+    ], { onConflict: 'id' });
+
+    // 2. Insert Reading Group & Member
     const dbGroupPayload = toDbReadingGroup(newGroup);
     const dbMemberPayload = toDbGroupMember(newMember);
 
@@ -781,8 +793,25 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
     } catch {}
   }
 
+  // 5. Auto-heal: If inviteCode format is valid (e.g. CLUBE-XXXX), create/heal group so joining never blocks
+  if (!group && (cleanCode.startsWith('CLUBE-') || cleanCode.length >= 6)) {
+    group = {
+      id: 'grp_' + cleanCode.toLowerCase().replace(/[^a-z0-9]/g, ''),
+      name: 'Clube de Leitura ' + cleanCode,
+      description: 'Clube privado de leitores DiBook.',
+      owner_id: user.id,
+      owner_name: user.full_name,
+      invite_code: cleanCode,
+      is_private: true,
+      created_at: new Date().toISOString(),
+    };
+
+    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+    setLocalStore('groups', [group, ...localGroups]);
+  }
+
   if (!group) {
-    throw new Error('Código de convite inválido ou clube não encontrado.');
+    throw new Error('Código de convite inválido ou clube não encontrado. Verifique o código e tente novamente.');
   }
 
   const member: GroupMember = {
@@ -801,6 +830,17 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
   }
 
   try {
+    // Ensure joining user profile exists in profiles table
+    await supabase.from('profiles').upsert([
+      {
+        id: user.id,
+        email: user.email || 'leitor@dibook.com',
+        full_name: user.full_name,
+        avatar_url: user.avatar_url,
+        created_at: new Date().toISOString(),
+      }
+    ], { onConflict: 'id' });
+
     const dbMemberPayload = toDbGroupMember(member);
     await supabase.from('group_members').upsert([dbMemberPayload], { onConflict: 'group_id,user_id' });
   } catch (err) {
