@@ -56,6 +56,10 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
 
   const [copiedCode, setCopiedCode] = useState(false);
 
+  // Remove Book Modal State
+  const [deletingBook, setDeletingBook] = useState<Book | null>(null);
+  const [isRemovingBook, setIsRemovingBook] = useState(false);
+
   useEffect(() => {
     async function loadGroupData() {
       if (!id || !user) return;
@@ -193,6 +197,21 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
       await refreshGroupBooks();
     } catch (err) {
       console.error('Error linking public book:', err);
+    }
+  };
+
+  // Remove Book from Group
+  const handleRemoveBookSubmit = async () => {
+    if (!group || !deletingBook || isRemovingBook) return;
+    setIsRemovingBook(true);
+    try {
+      await apiService.removeBookFromGroup(group.id, deletingBook.id);
+      setDeletingBook(null);
+      await refreshGroupBooks();
+    } catch (err) {
+      console.error('Error removing book from group:', err);
+    } finally {
+      setIsRemovingBook(false);
     }
   };
 
@@ -404,29 +423,50 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
               {groupBooks.map((b) => (
                 <div
                   key={b.id}
-                  className="glass-panel bg-[#131722] border border-white/10 rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-amber-500/40 transition-all shadow-lg"
+                  className="glass-panel bg-[#131722] border border-white/10 rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-amber-500/40 transition-all shadow-lg relative group"
                 >
-                  <div className="flex items-start gap-4">
-                    <img
-                      src={b.cover_url || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80'}
-                      alt={b.title}
-                      className="w-16 h-24 object-cover rounded-xl border border-white/10 shrink-0"
-                    />
-                    <div className="flex flex-col truncate">
-                      <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">{b.category}</span>
-                      <h4 className="font-serif-title text-base font-bold text-white truncate mt-0.5">{b.title}</h4>
-                      <span className="text-xs text-gray-400 font-light truncate">{b.author}</span>
-                      <span className="text-[10px] text-gray-500 font-mono mt-2">{b.pages_count} páginas</span>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-4 truncate">
+                      <img
+                        src={b.cover_url || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80'}
+                        alt={b.title}
+                        className="w-16 h-24 object-cover rounded-xl border border-white/10 shrink-0"
+                      />
+                      <div className="flex flex-col truncate">
+                        <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">{b.category}</span>
+                        <h4 className="font-serif-title text-base font-bold text-white truncate mt-0.5">{b.title}</h4>
+                        <span className="text-xs text-gray-400 font-light truncate">{b.author}</span>
+                        <span className="text-[10px] text-gray-500 font-mono mt-2">{b.pages_count} páginas</span>
+                      </div>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setDeletingBook(b)}
+                      title="Remover livro do clube"
+                      className="p-2 rounded-xl text-gray-400 hover:text-red-400 hover:bg-red-500/10 transition-all shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
 
-                  <Link
-                    to={`/groups/${group.id}/read/${b.id}`}
-                    className="w-full py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-md"
-                  >
-                    <BookOpen className="w-4 h-4" />
-                    <span>Entrar na Sala de Leitura do Clube</span>
-                  </Link>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      to={`/groups/${group.id}/read/${b.id}`}
+                      className="flex-1 py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-md"
+                    >
+                      <BookOpen className="w-4 h-4" />
+                      <span>Entrar na Sala de Leitura</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setDeletingBook(b)}
+                      title="Remover do clube"
+                      className="px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500 hover:text-white transition-all cursor-pointer font-bold text-xs flex items-center justify-center shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -856,6 +896,54 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
               </form>
             )}
 
+          </div>
+        </div>
+      )}
+
+      {/* REMOVE BOOK CONFIRMATION MODAL */}
+      {deletingBook && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="glass-panel p-6 sm:p-8 rounded-3xl bg-[#131722] border border-red-500/30 max-w-md w-full flex flex-col gap-6 shadow-2xl">
+            <div className="flex items-center gap-3 text-red-400">
+              <div className="p-3 bg-red-500/10 rounded-2xl border border-red-500/20">
+                <Trash2 className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-white">Remover Livro do Clube</h3>
+                <p className="text-xs text-gray-400">Esta ação desvinculará o livro deste clube de leitura.</p>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#0c0e14] border border-white/5 flex items-center gap-3">
+              <img
+                src={deletingBook.cover_url || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80'}
+                alt={deletingBook.title}
+                className="w-12 h-16 object-cover rounded-lg border border-white/10 shrink-0"
+              />
+              <div className="flex flex-col truncate">
+                <span className="text-xs font-bold text-white truncate">{deletingBook.title}</span>
+                <span className="text-[11px] text-gray-400 truncate">{deletingBook.author}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => setDeletingBook(null)}
+                disabled={isRemovingBook}
+                className="px-4 py-2.5 rounded-xl border border-white/10 text-xs font-bold text-gray-300 hover:bg-white/5 transition-all cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleRemoveBookSubmit}
+                disabled={isRemovingBook}
+                className="px-4 py-2.5 rounded-xl bg-red-500 text-white font-bold text-xs hover:bg-red-600 transition-all cursor-pointer shadow-lg disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {isRemovingBook ? 'Removendo...' : 'Remover do Clube'}
+              </button>
+            </div>
           </div>
         </div>
       )}

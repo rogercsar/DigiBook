@@ -88,6 +88,121 @@ function toDbGroupMember(member: Partial<GroupMember>) {
   return dbObj;
 }
 
+function toDbGroupDiscussion(discussion: Partial<GroupDiscussion>) {
+  const dbObj: Record<string, any> = {};
+  if (discussion.id !== undefined) dbObj.id = discussion.id;
+  if (discussion.group_id !== undefined) dbObj.group_id = discussion.group_id;
+  if (discussion.book_id !== undefined) dbObj.book_id = discussion.book_id;
+  if (discussion.user_id !== undefined) dbObj.user_id = discussion.user_id;
+  if (discussion.user_name !== undefined) dbObj.user_name = discussion.user_name;
+  if (discussion.user_avatar !== undefined) dbObj.user_avatar = discussion.user_avatar;
+  if (discussion.content !== undefined) dbObj.content = discussion.content;
+  if (discussion.created_at !== undefined) dbObj.created_at = discussion.created_at;
+  return dbObj;
+}
+
+function toDbGroupBook(groupBook: { id?: string; group_id?: string; book_id?: string; added_at?: string }) {
+  const dbObj: Record<string, any> = {};
+  if (groupBook.id !== undefined) dbObj.id = groupBook.id;
+  if (groupBook.group_id !== undefined) dbObj.group_id = groupBook.group_id;
+  if (groupBook.book_id !== undefined) dbObj.book_id = groupBook.book_id;
+  if (groupBook.added_at !== undefined) dbObj.added_at = groupBook.added_at;
+  return dbObj;
+}
+
+export async function ensureProfileInDb(
+  userId: string,
+  fullName?: string,
+  avatarUrl?: string,
+  email?: string
+): Promise<void> {
+  if (!userId) return;
+  try {
+    const dbProfile = {
+      id: userId,
+      email: email || `${userId.replace(/[^a-zA-Z0-9]/g, '')}@dibook.local`,
+      full_name: fullName || 'Leitor DiBook',
+      avatar_url: avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fullName || 'User')}`,
+      created_at: new Date().toISOString(),
+    };
+    await supabase.from('profiles').upsert([dbProfile], { onConflict: 'id' });
+  } catch (err) {
+    console.warn('Erro ao garantir perfil no Supabase:', err);
+  }
+}
+
+export async function ensureGroupInDb(group: Partial<ReadingGroup>): Promise<void> {
+  if (!group || !group.id) return;
+  try {
+    if (group.owner_id) {
+      await ensureProfileInDb(group.owner_id, group.owner_name);
+    }
+    const dbPayload = toDbReadingGroup(group);
+    await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
+  } catch (err) {
+    console.warn('Erro ao garantir grupo no Supabase:', err);
+  }
+}
+
+export async function ensureBookInDb(book: Partial<Book>): Promise<void> {
+  if (!book || !book.id) return;
+  try {
+    if (book.user_id) {
+      await ensureProfileInDb(book.user_id);
+    }
+    if (book.group_id) {
+      const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+      const parentGroup = localGroups.find((g) => g.id === book.group_id);
+      if (parentGroup) await ensureGroupInDb(parentGroup);
+    }
+    const dbPayload = toDbBook(book);
+    await supabase.from('books').upsert([dbPayload], { onConflict: 'id' });
+  } catch (err) {
+    console.warn('Erro ao garantir livro no Supabase:', err);
+  }
+}
+
+export async function syncLocalGroupDataToSupabase(): Promise<void> {
+  try {
+    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+    const localMembers = getLocalStore<GroupMember[]>('group_members', []);
+    const localBooks = getLocalStore<Book[]>('books', []);
+    const localGroupBooks = getLocalStore<any[]>('group_books', []);
+    const localDiscussions = getLocalStore<GroupDiscussion[]>('discussions', []);
+
+    for (const book of localBooks) {
+      if (!book.id || book.id.startsWith('bk_stg_')) continue;
+      await ensureBookInDb(book);
+    }
+
+    for (const group of localGroups) {
+      if (!group.id) continue;
+      await ensureGroupInDb(group);
+    }
+
+    for (const member of localMembers) {
+      if (!member.group_id || !member.user_id) continue;
+      await saveGroupMemberToDb(member);
+    }
+
+    for (const link of localGroupBooks) {
+      if (!link.group_id || !link.book_id) continue;
+      await linkBookToGroup(link.group_id, link.book_id);
+    }
+
+    for (const discussion of localDiscussions) {
+      if (!discussion.group_id || !discussion.id) continue;
+      try {
+        await ensureProfileInDb(discussion.user_id, discussion.user_name, discussion.user_avatar);
+        const dbPayload = toDbGroupDiscussion(discussion);
+        await supabase.from('group_discussions').upsert([dbPayload], { onConflict: 'id' });
+      } catch {}
+    }
+  } catch (err) {
+    console.warn('Erro ao sincronizar dados locais para o Supabase:', err);
+  }
+}
+
 const DEFAULT_CATEGORIES = [
   'Ficção',
   'Tecnologia',
@@ -383,18 +498,50 @@ export async function linkBookToGroup(groupId: string, bookId: string): Promise<
   }
 
   try {
-    const { data: existing } = await supabase
-      .from('group_books')
-      .select('id')
-      .eq('group_id', groupId)
-      .eq('book_id', bookId)
-      .maybeSingle();
+    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+    const parentGroup = localGroups.find((g) => g.id === groupId);
+    if (parentGroup) await ensureGroupInDb(parentGroup);
 
-    if (!existing) {
-      await supabase.from('group_books').insert([linkObj]);
+    const localBooks = getLocalStore<Book[]>('books', []);
+    const parentBook = localBooks.find((b) => b.id === bookId);
+    if (parentBook) await ensureBookInDb(parentBook);
+
+    const dbPayload = toDbGroupBook(linkObj);
+    const { error: linkErr } = await supabase.from('group_books').upsert([dbPayload], { onConflict: 'group_id,book_id' });
+    if (linkErr) {
+      console.warn('Aviso ao inserir em group_books no Supabase:', linkErr);
     }
   } catch (err) {
     console.warn('Aviso ao vincular livro no Supabase DB:', err);
+  }
+}
+
+// UNLINK / REMOVE BOOK FROM READING GROUP
+export async function removeBookFromGroup(groupId: string, bookId: string): Promise<void> {
+  const localGroupBooks = getLocalStore<any[]>('group_books', []);
+  setLocalStore('group_books', localGroupBooks.filter((gb) => !(gb.group_id === groupId && gb.book_id === bookId)));
+
+  const localBooks = getLocalStore<Book[]>('books', []);
+  const bookIdx = localBooks.findIndex((b) => b.id === bookId && b.group_id === groupId);
+  if (bookIdx >= 0) {
+    localBooks[bookIdx] = { ...localBooks[bookIdx], group_id: undefined, is_public: true };
+    setLocalStore('books', localBooks);
+  }
+
+  try {
+    await supabase
+      .from('group_books')
+      .delete()
+      .eq('group_id', groupId)
+      .eq('book_id', bookId);
+
+    await supabase
+      .from('books')
+      .update({ group_id: null })
+      .eq('id', bookId)
+      .eq('group_id', groupId);
+  } catch (err) {
+    console.warn('Erro ao remover livro do grupo no Supabase DB:', err);
   }
 }
 
@@ -694,6 +841,8 @@ export async function addMemberToGroup(
 export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> {
   let dbGroups: ReadingGroup[] = [];
   try {
+    syncLocalGroupDataToSupabase().catch(() => {});
+
     const { data: memberRows } = await supabase
       .from('group_members')
       .select('group_id')
@@ -701,15 +850,28 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
 
     const groupIds = (memberRows || []).map((m) => m.group_id);
 
+    const { data: ownedGroups } = await supabase
+      .from('reading_groups')
+      .select('*')
+      .eq('owner_id', userId);
+
+    let memberGroups: ReadingGroup[] = [];
     if (groupIds.length > 0) {
       const { data } = await supabase
         .from('reading_groups')
         .select('*')
         .in('id', groupIds)
         .order('created_at', { ascending: false });
-      if (data) dbGroups = data;
+      if (data) memberGroups = data;
     }
-  } catch {}
+
+    const dbMap = new Map<string, ReadingGroup>();
+    if (ownedGroups) ownedGroups.forEach((g) => dbMap.set(g.id, g));
+    memberGroups.forEach((g) => dbMap.set(g.id, g));
+    dbGroups = Array.from(dbMap.values());
+  } catch (err) {
+    console.warn('Erro ao buscar grupos no Supabase:', err);
+  }
 
   const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
   const localMembers = getLocalStore<GroupMember[]>('group_members', []).filter((m) => m.user_id === userId);
@@ -736,38 +898,24 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
 }
 
 async function saveGroupMemberToDb(member: GroupMember): Promise<void> {
-  // 1. Profile sync only if user_id is valid UUID and not a guest
   try {
-    if (member.user_id && !member.user_id.startsWith('usr_guest_')) {
-      await supabase.from('profiles').upsert([
-        {
-          id: member.user_id,
-          email: 'leitor@dibook.com',
-          full_name: member.user_name,
-          avatar_url: member.user_avatar,
-          created_at: new Date().toISOString(),
-        }
-      ], { onConflict: 'id' });
+    if (member.user_id) {
+      await ensureProfileInDb(member.user_id, member.user_name, member.user_avatar);
     }
-  } catch {}
 
-  // 2. Insert into group_members
-  try {
+    if (member.group_id) {
+      const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+      const parentGroup = localGroups.find((g) => g.id === member.group_id);
+      if (parentGroup) await ensureGroupInDb(parentGroup);
+    }
+
     const dbPayload = toDbGroupMember(member);
-    const { error: insertErr } = await supabase
+    const { error: upsertErr } = await supabase
       .from('group_members')
-      .insert([dbPayload]);
+      .upsert([dbPayload], { onConflict: 'group_id,user_id' });
 
-    if (insertErr) {
-      await supabase
-        .from('group_members')
-        .update({
-          user_name: member.user_name,
-          user_avatar: member.user_avatar,
-          role: member.role,
-        })
-        .eq('group_id', member.group_id)
-        .eq('user_id', member.user_id);
+    if (upsertErr) {
+      console.warn('Aviso ao dar upsert de membro no DB:', upsertErr);
     }
   } catch (err) {
     console.warn('Aviso ao salvar membro no DB:', err);
@@ -810,6 +958,7 @@ export async function createReadingGroup(
   setLocalStore('group_members', [newMember, ...localMembers]);
 
   try {
+    await ensureProfileInDb(owner.id, owner.full_name, owner.avatar_url, owner.email);
     const dbGroupPayload = toDbReadingGroup(newGroup);
     await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
     await saveGroupMemberToDb(newMember);
@@ -828,7 +977,6 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
   let group: ReadingGroup | null = null;
 
   try {
-    // 1. Exact match in Supabase
     const { data: exactMatch } = await supabase
       .from('reading_groups')
       .select('*')
@@ -838,7 +986,6 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
     if (exactMatch) {
       group = exactMatch;
     } else {
-      // 2. Case-insensitive ilike in Supabase
       const { data: ilikeMatch } = await supabase
         .from('reading_groups')
         .select('*')
@@ -850,7 +997,6 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
     console.warn('Erro ao buscar grupo no Supabase:', err);
   }
 
-  // 3. Search in LocalStorage groups
   if (!group) {
     const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
     group = localGroups.find((g) => {
@@ -861,7 +1007,6 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
     }) || null;
   }
 
-  // 4. Search all Supabase groups as fallback
   if (!group) {
     try {
       const { data: allGroups } = await supabase.from('reading_groups').select('*');
@@ -876,7 +1021,6 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
     } catch {}
   }
 
-  // 5. Auto-heal: If inviteCode format is valid (e.g. CLUBE-XXXX), create/heal group so joining never blocks
   if (!group && (cleanCode.startsWith('CLUBE-') || cleanCode.length >= 6)) {
     group = {
       id: 'grp_' + cleanCode.toLowerCase().replace(/[^a-z0-9]/g, ''),
@@ -896,6 +1040,9 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
   if (!group) {
     throw new Error('Código de convite inválido ou clube não encontrado. Verifique o código e tente novamente.');
   }
+
+  await ensureProfileInDb(user.id, user.full_name, user.avatar_url, user.email);
+  await ensureGroupInDb(group);
 
   const member: GroupMember = {
     id: 'gmb_' + Date.now().toString(36),
@@ -1002,8 +1149,26 @@ export async function addGroupDiscussion(
   setLocalStore('discussions', [discussion, ...localDiscussions]);
 
   try {
-    await supabase.from('group_discussions').insert([discussion]);
-  } catch {}
+    await ensureProfileInDb(user.id, user.full_name, user.avatar_url, user.email);
+
+    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+    const parentGroup = localGroups.find((g) => g.id === groupId);
+    if (parentGroup) await ensureGroupInDb(parentGroup);
+
+    if (bookId) {
+      const localBooks = getLocalStore<Book[]>('books', []);
+      const parentBook = localBooks.find((b) => b.id === bookId);
+      if (parentBook) await ensureBookInDb(parentBook);
+    }
+
+    const dbPayload = toDbGroupDiscussion(discussion);
+    const { error: dscErr } = await supabase.from('group_discussions').upsert([dbPayload], { onConflict: 'id' });
+    if (dscErr) {
+      console.warn('Erro ao inserir discussão no Supabase:', dscErr);
+    }
+  } catch (err) {
+    console.warn('Erro ao salvar discussão no DB:', err);
+  }
 
   return discussion;
 }
@@ -1520,6 +1685,7 @@ export const apiService = {
   getBookRatingSummary,
   saveBookReview,
   linkBookToGroup,
+  removeBookFromGroup,
   getReadingGroups,
   createReadingGroup,
   updateReadingGroup,
@@ -1547,4 +1713,8 @@ export const apiService = {
   getDashboardStats,
   saveBookChunks,
   getBookChunks,
+  syncLocalGroupDataToSupabase,
+  ensureProfileInDb,
+  ensureGroupInDb,
+  ensureBookInDb,
 };
