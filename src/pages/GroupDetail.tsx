@@ -138,6 +138,8 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
     } finally {
       setIsAddingMember(false);
     }
+  };
+
   const handleEditImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
