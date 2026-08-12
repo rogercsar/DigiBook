@@ -36,7 +36,9 @@ function setLocalStore<T>(key: string, value: T) {
         return b;
       }) as any;
     }
-    localStorage.setItem(`dibook_${key}`, JSON.stringify(cleanValue));
+    const jsonStr = JSON.stringify(cleanValue);
+    localStorage.setItem(`dibook_${key}`, jsonStr);
+    localStorage.setItem(`digibook_${key}`, jsonStr);
   } catch (err) {
     console.warn('Local storage quota warning:', err);
   }
@@ -621,16 +623,67 @@ export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
       .from('group_members')
       .select('*')
       .eq('group_id', groupId);
-    if (data) dbMembers = data;
+    if (data && data.length > 0) dbMembers = data;
   } catch {}
 
   const localMembers = getLocalStore<GroupMember[]>('group_members', []).filter((m) => m.group_id === groupId);
 
   const memberMap = new Map<string, GroupMember>();
-  for (const m of localMembers) memberMap.set(m.user_id, m);
-  for (const m of dbMembers) memberMap.set(m.user_id, m);
+  
+  // 1. Add DB members
+  for (const m of dbMembers) {
+    const key = m.user_id || m.id;
+    if (key) memberMap.set(key, m);
+  }
+
+  // 2. Add Local members (ensures locally added/linked members are never lost)
+  for (const m of localMembers) {
+    const key = m.user_id || m.id;
+    if (key) memberMap.set(key, m);
+  }
+
+  // 3. Fallback owner check if empty
+  if (memberMap.size === 0) {
+    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+    const g = localGroups.find((grp) => grp.id === groupId);
+    if (g) {
+      memberMap.set(g.owner_id, {
+        id: 'gmb_owner_' + g.id,
+        group_id: g.id,
+        user_id: g.owner_id,
+        user_name: g.owner_name || 'Dono do Clube',
+        role: 'owner',
+        joined_at: g.created_at || new Date().toISOString(),
+      });
+    }
+  }
 
   return Array.from(memberMap.values());
+}
+
+export async function addMemberToGroup(
+  groupId: string,
+  userName: string,
+  userAvatar?: string,
+  role: 'owner' | 'member' = 'member'
+): Promise<GroupMember> {
+  const userId = 'usr_guest_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 5);
+  const member: GroupMember = {
+    id: 'gmb_' + Date.now().toString(36),
+    group_id: groupId,
+    user_id: userId,
+    user_name: userName,
+    user_avatar: userAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(userName)}`,
+    role,
+    joined_at: new Date().toISOString(),
+  };
+
+  const localMembers = getLocalStore<GroupMember[]>('group_members', []);
+  setLocalStore('group_members', [member, ...localMembers]);
+
+  await saveGroupMemberToDb(member);
+
+  return member;
 }
 
 export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> {
@@ -1481,6 +1534,7 @@ export const apiService = {
   deleteReadingGroup,
   joinReadingGroup,
   getGroupMembers,
+  addMemberToGroup,
   getGroupDiscussions,
   addGroupDiscussion,
   getReadingProgress,

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
-  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2, Edit3, Trash2, Save, AlertCircle 
+  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2, Edit3, Trash2, Save, AlertCircle, UserPlus 
 } from 'lucide-react';
 import type { Book, GroupDiscussion, GroupMember, ReadingGroup, UserProfile } from '../types';
 import { apiService } from '../lib/supabase';
@@ -30,6 +30,11 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   const [editGroupName, setEditGroupName] = useState('');
   const [editGroupDesc, setEditGroupDesc] = useState('');
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+
+  // Add Member Modal State
+  const [showAddMemberModal, setShowAddMemberModal] = useState(false);
+  const [newMemberName, setNewMemberName] = useState('');
+  const [isAddingMember, setIsAddingMember] = useState(false);
 
   // New Discussion Form State
   const [newDiscussionText, setNewDiscussionText] = useState('');
@@ -94,11 +99,35 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
     setGroupBooks(updatedBooks);
   };
 
+  const refreshGroupMembers = async () => {
+    if (!group) return;
+    const updatedMembers = await apiService.getGroupMembers(group.id);
+    setMembers(updatedMembers);
+  };
+
   const copyInviteCode = () => {
     if (!group) return;
     navigator.clipboard.writeText(group.invite_code);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2500);
+  };
+
+  // Add Member Directly
+  const handleAddMemberSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!group || !newMemberName.trim() || isAddingMember) return;
+
+    setIsAddingMember(true);
+    try {
+      await apiService.addMemberToGroup(group.id, newMemberName.trim());
+      setNewMemberName('');
+      setShowAddMemberModal(false);
+      await refreshGroupMembers();
+    } catch (err) {
+      console.error('Error adding member to group:', err);
+    } finally {
+      setIsAddingMember(false);
+    }
   };
 
   // Save Edit Group
@@ -494,7 +523,20 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
       {/* TAB 3: MEMBERS LIST */}
       {activeTab === 'members' && (
         <div className="flex flex-col gap-4">
-          <h2 className="font-serif-title text-xl font-bold text-white">Participantes do Clube</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif-title text-xl font-bold text-white flex items-center gap-2">
+              <Users className="w-5 h-5 text-amber-400" />
+              <span>Participantes do Clube ({members.length})</span>
+            </h2>
+
+            <button
+              onClick={() => setShowAddMemberModal(true)}
+              className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Vincular Membro ao Clube</span>
+            </button>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {members.map((m) => (
@@ -522,6 +564,53 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* ADD / LINK MEMBER MODAL */}
+      {showAddMemberModal && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+          <div className="w-full max-w-md glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <div className="flex items-center gap-2">
+                <UserPlus className="w-5 h-5 text-amber-400" />
+                <h3 className="font-serif-title text-lg font-bold text-white">Vincular Membro ao Clube</h3>
+              </div>
+              <button
+                onClick={() => setShowAddMemberModal(false)}
+                className="p-1 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddMemberSubmit} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-gray-300">Nome Completo do Leitor *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex: Maria Silva, Lucas Andrade..."
+                  value={newMemberName}
+                  onChange={(e) => setNewMemberName(e.target.value)}
+                  className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                />
+              </div>
+
+              <p className="text-[11px] text-gray-400 leading-relaxed font-light">
+                O leitor será vinculado instantaneamente como participante ativo deste clube e terá acesso aos livros e discussões exclusivas.
+              </p>
+
+              <button
+                type="submit"
+                disabled={!newMemberName.trim() || isAddingMember}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer mt-2 disabled:opacity-50 shadow-lg"
+              >
+                <UserPlus className="w-4 h-4 text-black" />
+                <span>{isAddingMember ? 'Adicionando...' : 'Confirmar & Vincular Membro'}</span>
+              </button>
+            </form>
           </div>
         </div>
       )}
