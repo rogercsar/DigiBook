@@ -677,6 +677,58 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
   return resultGroups;
 }
 
+async function saveGroupMemberToDb(member: GroupMember): Promise<void> {
+  try {
+    await supabase.from('profiles').upsert([
+      {
+        id: member.user_id,
+        email: 'leitor@dibook.com',
+        full_name: member.user_name,
+        avatar_url: member.user_avatar,
+        created_at: new Date().toISOString(),
+      }
+    ], { onConflict: 'id' });
+
+    const { data: existing } = await supabase
+      .from('group_members')
+      .select('id')
+      .eq('group_id', member.group_id)
+      .eq('user_id', member.user_id);
+
+    const dbPayload = toDbGroupMember(member);
+
+    if (existing && existing.length > 0) {
+      await supabase
+        .from('group_members')
+        .update({
+          user_name: member.user_name,
+          user_avatar: member.user_avatar,
+          role: member.role,
+        })
+        .eq('group_id', member.group_id)
+        .eq('user_id', member.user_id);
+    } else {
+      const { error: insertErr } = await supabase
+        .from('group_members')
+        .insert([dbPayload]);
+
+      if (insertErr) {
+        await supabase
+          .from('group_members')
+          .update({
+            user_name: member.user_name,
+            user_avatar: member.user_avatar,
+            role: member.role,
+          })
+          .eq('group_id', member.group_id)
+          .eq('user_id', member.user_id);
+      }
+    }
+  } catch (err) {
+    console.warn('Aviso ao salvar membro no DB:', err);
+  }
+}
+
 export async function createReadingGroup(
   name: string,
   description: string,
@@ -713,23 +765,9 @@ export async function createReadingGroup(
   setLocalStore('group_members', [newMember, ...localMembers]);
 
   try {
-    // 1. Ensure owner profile exists in public.profiles table to prevent Foreign Key errors
-    await supabase.from('profiles').upsert([
-      {
-        id: owner.id,
-        email: owner.email || 'leitor@dibook.com',
-        full_name: owner.full_name,
-        avatar_url: owner.avatar_url,
-        created_at: new Date().toISOString(),
-      }
-    ], { onConflict: 'id' });
-
-    // 2. Insert Reading Group & Member
     const dbGroupPayload = toDbReadingGroup(newGroup);
-    const dbMemberPayload = toDbGroupMember(newMember);
-
     await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
-    await supabase.from('group_members').upsert([dbMemberPayload], { onConflict: 'group_id,user_id' });
+    await saveGroupMemberToDb(newMember);
   } catch (err) {
     console.warn('Erro ao inserir grupo no DB:', err);
   }
@@ -829,23 +867,7 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
     setLocalStore('group_members', [member, ...localMembers]);
   }
 
-  try {
-    // Ensure joining user profile exists in profiles table
-    await supabase.from('profiles').upsert([
-      {
-        id: user.id,
-        email: user.email || 'leitor@dibook.com',
-        full_name: user.full_name,
-        avatar_url: user.avatar_url,
-        created_at: new Date().toISOString(),
-      }
-    ], { onConflict: 'id' });
-
-    const dbMemberPayload = toDbGroupMember(member);
-    await supabase.from('group_members').upsert([dbMemberPayload], { onConflict: 'group_id,user_id' });
-  } catch (err) {
-    console.warn('Aviso ao salvar membro no DB:', err);
-  }
+  await saveGroupMemberToDb(member);
 
   return group;
 }
