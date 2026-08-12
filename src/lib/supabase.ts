@@ -328,6 +328,28 @@ export async function sendPasswordResetEmail(email: string): Promise<void> {
   });
 
   if (error) {
+    console.warn('Aviso ao enviar e-mail com redirectUrl dedicado, tentando fallback para origin:', error);
+
+    // Fallback if URL redirect restriction triggered in Supabase Dashboard
+    if (
+      error.message?.toLowerCase().includes('redirect') ||
+      error.message?.toLowerCase().includes('not allowed') ||
+      error.status === 400
+    ) {
+      const { error: fallbackErr } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: origin,
+      });
+
+      if (fallbackErr) {
+        throw new Error(fallbackErr.message || 'Erro ao enviar e-mail de redefinição.');
+      }
+      return;
+    }
+
+    if (error.message?.includes('rate limit') || error.message?.includes('60 seconds') || error.status === 429) {
+      throw new Error('Por segurança, o Supabase exige aguardar 60 segundos antes de solicitar outro e-mail de redefinição.');
+    }
+
     throw new Error(error.message || 'Erro ao enviar e-mail de redefinição de senha.');
   }
 }
