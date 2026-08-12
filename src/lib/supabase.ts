@@ -137,7 +137,7 @@ export async function ensureProfileInDb(
         email: cleanEmail,
         created_at: new Date().toISOString(),
       };
-      await supabase.from('profiles').insert([newDbProfile]);
+      await supabase.from('profiles').upsert([newDbProfile], { onConflict: 'id' });
     } else {
       const updatePayload: Record<string, any> = {};
 
@@ -822,7 +822,7 @@ export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promis
     const dbPayload = toDbBook(newBook);
     const { data, error } = await supabase
       .from('books')
-      .insert([dbPayload])
+      .upsert([dbPayload], { onConflict: 'id' })
       .select();
 
     if (!error && data && data.length > 0) {
@@ -1068,24 +1068,14 @@ async function saveGroupMemberToDb(member: GroupMember, groupObj?: ReadingGroup)
     }
 
     const dbPayload = toDbGroupMember(member);
-    const { error: insertErr } = await supabase
+    const { error: upsertErr } = await supabase
       .from('group_members')
-      .insert([dbPayload]);
+      .upsert([dbPayload], { onConflict: 'group_id, user_id' });
 
-    if (insertErr) {
-      const { error: updateErr } = await supabase
+    if (upsertErr) {
+      await supabase
         .from('group_members')
-        .update({
-          user_name: member.user_name,
-          user_avatar: member.user_avatar,
-          role: member.role,
-        })
-        .eq('group_id', member.group_id)
-        .eq('user_id', member.user_id);
-
-      if (updateErr) {
-        console.warn('Aviso ao atualizar membro no DB:', updateErr);
-      }
+        .upsert([dbPayload], { onConflict: 'id' });
     }
   } catch (err) {
     console.warn('Aviso ao salvar membro no DB:', err);
