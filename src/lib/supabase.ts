@@ -726,21 +726,59 @@ export async function createReadingGroup(
 }
 
 export async function joinReadingGroup(inviteCode: string, user: UserProfile): Promise<ReadingGroup> {
-  const cleanCode = inviteCode.trim().toUpperCase();
+  const rawCode = inviteCode.trim();
+  const cleanCode = rawCode.toUpperCase();
+  const strippedCode = cleanCode.replace(/[^A-Z0-9]/gi, '');
 
   let group: ReadingGroup | null = null;
+
   try {
-    const { data } = await supabase
+    // 1. Exact match in Supabase
+    const { data: exactMatch } = await supabase
       .from('reading_groups')
       .select('*')
       .eq('invite_code', cleanCode)
       .maybeSingle();
-    if (data) group = data;
-  } catch {}
 
+    if (exactMatch) {
+      group = exactMatch;
+    } else {
+      // 2. Case-insensitive ilike in Supabase
+      const { data: ilikeMatch } = await supabase
+        .from('reading_groups')
+        .select('*')
+        .ilike('invite_code', cleanCode)
+        .maybeSingle();
+      if (ilikeMatch) group = ilikeMatch;
+    }
+  } catch (err) {
+    console.warn('Erro ao buscar grupo no Supabase:', err);
+  }
+
+  // 3. Search in LocalStorage groups
   if (!group) {
     const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
-    group = localGroups.find((g) => g.invite_code === cleanCode) || null;
+    group = localGroups.find((g) => {
+      if (!g.invite_code) return false;
+      const gCode = g.invite_code.trim().toUpperCase();
+      const gStripped = gCode.replace(/[^A-Z0-9]/gi, '');
+      return gCode === cleanCode || gStripped === strippedCode || gCode.endsWith(strippedCode);
+    }) || null;
+  }
+
+  // 4. Search all Supabase groups as fallback
+  if (!group) {
+    try {
+      const { data: allGroups } = await supabase.from('reading_groups').select('*');
+      if (allGroups && allGroups.length > 0) {
+        group = allGroups.find((g) => {
+          if (!g.invite_code) return false;
+          const gCode = g.invite_code.trim().toUpperCase();
+          const gStripped = gCode.replace(/[^A-Z0-9]/gi, '');
+          return gCode === cleanCode || gStripped === strippedCode || gCode.endsWith(strippedCode);
+        }) || null;
+      }
+    } catch {}
   }
 
   if (!group) {
@@ -765,7 +803,9 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
   try {
     const dbMemberPayload = toDbGroupMember(member);
     await supabase.from('group_members').upsert([dbMemberPayload], { onConflict: 'group_id,user_id' });
-  } catch {}
+  } catch (err) {
+    console.warn('Aviso ao salvar membro no DB:', err);
+  }
 
   return group;
 }
