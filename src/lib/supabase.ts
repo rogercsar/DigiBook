@@ -850,6 +850,46 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
   return group;
 }
 
+export async function updateReadingGroup(groupId: string, updates: Partial<ReadingGroup>): Promise<ReadingGroup> {
+  const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+  const idx = localGroups.findIndex((g) => g.id === groupId);
+  let updated: ReadingGroup;
+
+  if (idx >= 0) {
+    updated = { ...localGroups[idx], ...updates };
+    localGroups[idx] = updated;
+    setLocalStore('groups', localGroups);
+  } else {
+    updated = { id: groupId, ...updates } as ReadingGroup;
+  }
+
+  try {
+    const dbPayload = toDbReadingGroup(updates);
+    await supabase.from('reading_groups').update(dbPayload).eq('id', groupId);
+  } catch (err) {
+    console.warn('Erro ao atualizar grupo no Supabase:', err);
+  }
+
+  return updated;
+}
+
+export async function deleteReadingGroup(groupId: string): Promise<void> {
+  const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+  setLocalStore('groups', localGroups.filter((g) => g.id !== groupId));
+
+  const localMembers = getLocalStore<GroupMember[]>('group_members', []);
+  setLocalStore('group_members', localMembers.filter((m) => m.group_id !== groupId));
+
+  try {
+    await supabase.from('group_discussions').delete().eq('group_id', groupId);
+    await supabase.from('group_books').delete().eq('group_id', groupId);
+    await supabase.from('group_members').delete().eq('group_id', groupId);
+    await supabase.from('reading_groups').delete().eq('id', groupId);
+  } catch (err) {
+    console.warn('Erro ao deletar grupo no Supabase:', err);
+  }
+}
+
 export async function getGroupDiscussions(groupId: string): Promise<GroupDiscussion[]> {
   let dbDiscussions: GroupDiscussion[] = [];
   try {
@@ -1415,6 +1455,8 @@ export const apiService = {
   linkBookToGroup,
   getReadingGroups,
   createReadingGroup,
+  updateReadingGroup,
+  deleteReadingGroup,
   joinReadingGroup,
   getGroupMembers,
   getGroupDiscussions,
