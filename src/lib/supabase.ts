@@ -71,6 +71,7 @@ function toDbReadingGroup(group: Partial<ReadingGroup>) {
   if (group.owner_id !== undefined) dbObj.owner_id = group.owner_id;
   if (group.invite_code !== undefined) dbObj.invite_code = group.invite_code;
   if (group.is_private !== undefined) dbObj.is_private = group.is_private;
+  if (group.image_url !== undefined) dbObj.image_url = group.image_url;
   if (group.cover_url !== undefined) dbObj.cover_url = group.cover_url;
   if (group.created_at !== undefined) dbObj.created_at = group.created_at;
   return dbObj;
@@ -1094,7 +1095,9 @@ async function saveGroupMemberToDb(member: GroupMember, groupObj?: ReadingGroup)
 export async function createReadingGroup(
   name: string,
   description: string,
-  owner: UserProfile
+  owner: UserProfile,
+  imageUrl?: string,
+  coverUrl?: string
 ): Promise<ReadingGroup> {
   const inviteCode = 'CLUBE-' + Math.random().toString(36).substring(2, 8).toUpperCase();
   const groupId = 'grp_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
@@ -1107,6 +1110,8 @@ export async function createReadingGroup(
     owner_name: owner.full_name,
     invite_code: inviteCode,
     is_private: true,
+    image_url: imageUrl,
+    cover_url: coverUrl,
     created_at: new Date().toISOString(),
   };
 

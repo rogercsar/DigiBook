@@ -58,6 +58,7 @@ export interface ReadingGroup {
   owner_name?: string;
   invite_code: string;
   is_private: boolean;
+  image_url?: string;
   cover_url?: string;
   members_count?: number;
   books_count?: number;

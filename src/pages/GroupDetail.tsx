@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
-  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2, Edit3, Trash2, Save, AlertCircle, UserPlus 
+  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2, Edit3, Trash2, Save, AlertCircle, UserPlus, Image as ImageIcon 
 } from 'lucide-react';
 import type { Book, GroupDiscussion, GroupMember, ReadingGroup, UserProfile } from '../types';
 import { apiService } from '../lib/supabase';
@@ -29,6 +29,12 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editGroupName, setEditGroupName] = useState('');
   const [editGroupDesc, setEditGroupDesc] = useState('');
+  const [editGroupImage, setEditGroupImage] = useState('');
+  const [editGroupCover, setEditGroupCover] = useState('');
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const editImageInputRef = React.useRef<HTMLInputElement | null>(null);
+  const editCoverInputRef = React.useRef<HTMLInputElement | null>(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
   // Add Member Modal State
@@ -132,6 +138,32 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
     } finally {
       setIsAddingMember(false);
     }
+  const handleEditImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingImage(true);
+    try {
+      const url = await apiService.uploadFileToStorage(file, 'groups');
+      setEditGroupImage(url);
+    } catch (err) {
+      console.error('Erro ao subir imagem:', err);
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
+  const handleEditCoverSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingCover(true);
+    try {
+      const url = await apiService.uploadFileToStorage(file, 'groups');
+      setEditGroupCover(url);
+    } catch (err) {
+      console.error('Erro ao subir capa:', err);
+    } finally {
+      setIsUploadingCover(false);
+    }
   };
 
   // Save Edit Group
@@ -143,6 +175,8 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
       const updated = await apiService.updateReadingGroup(group.id, {
         name: editGroupName.trim(),
         description: editGroupDesc.trim(),
+        image_url: editGroupImage || undefined,
+        cover_url: editGroupCover || undefined,
       });
       setGroup(updated);
       setShowEditModal(false);
@@ -285,75 +319,104 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   return (
     <div className="max-w-6xl mx-auto flex flex-col gap-8 pb-12">
       
-      {/* HEADER BAR */}
-      <div className="glass-panel p-6 sm:p-8 rounded-3xl bg-[#131722] border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-xl">
-        <div className="flex items-start gap-4">
+      {/* HEADER HERO WITH COVER BANNER AND GROUP LOGO */}
+      <div className="relative rounded-3xl glass-panel bg-[#131722] border border-white/10 overflow-hidden shadow-2xl">
+        {/* COVER BANNER */}
+        <div className="h-44 sm:h-56 w-full relative overflow-hidden bg-gradient-to-r from-amber-500/20 via-indigo-500/20 to-amber-500/20">
+          {group.cover_url ? (
+            <img
+              src={group.cover_url}
+              alt={group.name}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-tr from-amber-500/20 via-[#131722] to-indigo-500/30" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#131722] via-[#131722]/60 to-black/30" />
+
+          {/* BACK BUTTON */}
           <Link
             to="/groups"
-            className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/5 transition-colors shrink-0 mt-1"
+            className="absolute top-4 left-4 z-20 p-2.5 rounded-2xl bg-black/60 backdrop-blur-md text-gray-300 hover:text-white border border-white/15 transition-colors shadow-lg"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
 
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
+          {/* CODE SHARE & EDIT ACTIONS AT TOP RIGHT */}
+          <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+            <div className="flex items-center gap-3 bg-black/70 backdrop-blur-md px-3.5 py-1.5 rounded-2xl border border-white/15 shadow-lg">
+              <div className="flex flex-col">
+                <span className="text-[9px] text-gray-400 uppercase font-semibold">Código</span>
+                <span className="text-xs font-bold text-amber-300 font-mono">{group.invite_code}</span>
+              </div>
+              <button
+                onClick={copyInviteCode}
+                className="p-1.5 rounded-xl bg-amber-500 text-black hover:bg-amber-400 transition-all cursor-pointer shadow-md"
+                title="Copiar código"
+              >
+                {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+
+            {isOwner && (
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => {
+                    setEditGroupName(group.name);
+                    setEditGroupDesc(group.description || '');
+                    setEditGroupImage(group.image_url || '');
+                    setEditGroupCover(group.cover_url || '');
+                    setShowEditModal(true);
+                  }}
+                  className="p-2.5 rounded-2xl bg-black/70 backdrop-blur-md hover:bg-amber-500 hover:text-black text-amber-300 border border-white/15 transition-colors cursor-pointer shadow-lg"
+                  title="Editar Clube"
+                >
+                  <Edit3 className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setShowDeleteModal(true)}
+                  className="p-2.5 rounded-2xl bg-black/70 backdrop-blur-md hover:bg-red-500 hover:text-white text-gray-300 border border-white/15 transition-colors cursor-pointer shadow-lg"
+                  title="Excluir Clube"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* HERO DETAILS CONTENT OVERLAPPING BANNER */}
+        <div className="p-6 sm:p-8 pt-0 relative z-10 flex flex-col sm:flex-row items-start sm:items-end gap-5 -mt-10 sm:-mt-14">
+          {/* GROUP LOGO / AVATAR */}
+          <div className="shrink-0">
+            {group.image_url ? (
+              <img
+                src={group.image_url}
+                alt={group.name}
+                className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl object-cover border-4 border-[#131722] shadow-2xl bg-[#131722]"
+              />
+            ) : (
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl bg-[#131722] border-4 border-[#131722] flex items-center justify-center shadow-2xl">
+                <Users className="w-10 h-10 text-amber-400" />
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                 Clube Privado Exclusivo
               </span>
-
-              {isOwner && (
-                <div className="flex items-center gap-1 ml-2">
-                  <button
-                    onClick={() => setShowEditModal(true)}
-                    className="p-1 rounded-lg bg-black/40 hover:bg-amber-500 hover:text-black text-amber-300 border border-white/10 transition-colors cursor-pointer"
-                    title="Editar Clube"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => setShowDeleteModal(true)}
-                    className="p-1.5 rounded-lg bg-black/40 hover:bg-red-500 hover:text-white text-gray-400 border border-white/10 transition-colors cursor-pointer"
-                    title="Excluir Clube"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
             </div>
 
-            <h1 className="font-serif-title text-2xl sm:text-3xl font-bold text-white">
+            <h1 className="font-serif-title text-2xl sm:text-3xl font-bold text-white tracking-tight">
               {group.name}
             </h1>
-            <p className="text-xs text-gray-400 font-light max-w-xl leading-relaxed">
-              {group.description || 'Sem descrição.'}
+            <p className="text-xs text-gray-400 font-light max-w-2xl leading-relaxed">
+              {group.description || 'Sem descrição cadastrada.'}
             </p>
           </div>
-        </div>
-
-        {/* INVITE CODE SHARE BUTTON */}
-        <div className="flex items-center gap-3 bg-black/40 p-3 rounded-2xl border border-white/10 shrink-0">
-          <div className="flex flex-col">
-            <span className="text-[10px] text-gray-400 uppercase font-semibold">Código de Convite</span>
-            <span className="text-sm font-bold text-amber-300 font-mono">{group.invite_code}</span>
-          </div>
-
-          <button
-            onClick={copyInviteCode}
-            className="px-3.5 py-2 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-md"
-          >
-            {copiedCode ? (
-              <>
-                <Check className="w-4 h-4" />
-                <span>Copiado!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-4 h-4" />
-                <span>Copiar Convite</span>
-              </>
-            )}
-          </button>
         </div>
       </div>
 
@@ -690,8 +753,55 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
                   rows={3}
                   value={editGroupDesc}
                   onChange={(e) => setEditGroupDesc(e.target.value)}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none font-serif"
+                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none"
                 />
+              </div>
+
+              {/* FOTO E CAPA EDIT INPUTS */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-gray-300">Foto / Logo do Clube</label>
+                  <input
+                    ref={editImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleEditImageSelect}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => editImageInputRef.current?.click()}
+                    className="p-3 rounded-xl bg-black/40 border border-white/10 hover:border-amber-500/40 text-xs font-semibold text-gray-300 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <Upload className="w-4 h-4 text-amber-400" />
+                    <span>{isUploadingImage ? 'Enviando...' : 'Alterar Foto'}</span>
+                  </button>
+                  {editGroupImage && (
+                    <img src={editGroupImage} alt="Preview" className="w-12 h-12 rounded-xl object-cover border border-white/10 mt-1" />
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-gray-300">Capa de Fundo (Banner)</label>
+                  <input
+                    ref={editCoverInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleEditCoverSelect}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => editCoverInputRef.current?.click()}
+                    className="p-3 rounded-xl bg-black/40 border border-white/10 hover:border-amber-500/40 text-xs font-semibold text-gray-300 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <ImageIcon className="w-4 h-4 text-indigo-400" />
+                    <span>{isUploadingCover ? 'Enviando...' : 'Alterar Capa'}</span>
+                  </button>
+                  {editGroupCover && (
+                    <img src={editGroupCover} alt="Preview" className="w-full h-12 rounded-xl object-cover border border-white/10 mt-1" />
+                  )}
+                </div>
               </div>
 
               <button

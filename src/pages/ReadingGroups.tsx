@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
-  Users, Plus, Key, Lock, ArrowRight, ShieldCheck, Sparkles, BookOpen, Copy, Check, AlertCircle, X, Edit3, Trash2, Save 
+  Users, Plus, Key, Lock, ArrowRight, ShieldCheck, Sparkles, BookOpen, Copy, Check, AlertCircle, X, Edit3, Trash2, Save, Upload, Image as ImageIcon 
 } from 'lucide-react';
 import type { ReadingGroup, UserProfile } from '../types';
 import { apiService } from '../lib/supabase';
@@ -10,11 +10,24 @@ interface ReadingGroupsProps {
   user: UserProfile | null;
 }
 
+const PRESET_COVERS = [
+  { label: 'Biblioteca Clássica', url: 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80' },
+  { label: 'Estudo & Conhecimento', url: 'https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&fit=crop&w=1200&q=80' },
+  { label: 'Desenvolvimento Pessoal', url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=1200&q=80' },
+  { label: 'Tecnologia & Futuro', url: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1200&q=80' },
+];
+
 export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
   const navigate = useNavigate();
 
   const [groups, setGroups] = useState<ReadingGroup[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  // File Inputs Refs
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const editImageInputRef = useRef<HTMLInputElement | null>(null);
+  const editCoverInputRef = useRef<HTMLInputElement | null>(null);
 
   // Modal States
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -24,13 +37,20 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
   const [editingGroup, setEditingGroup] = useState<ReadingGroup | null>(null);
   const [editGroupName, setEditGroupName] = useState('');
   const [editGroupDesc, setEditGroupDesc] = useState('');
+  const [editGroupImage, setEditGroupImage] = useState('');
+  const [editGroupCover, setEditGroupCover] = useState('');
   const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null);
 
-  // Form States
+  // Form States for Creation
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupDesc, setNewGroupDesc] = useState('');
-  const [inviteCodeInput, setInviteCodeInput] = useState('');
+  const [newGroupImage, setNewGroupImage] = useState('');
+  const [newGroupCover, setNewGroupCover] = useState('');
 
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
+
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -52,6 +72,48 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
     }
   }
 
+  // Handle Photo Select for New Group Image
+  const handleImageFileSelect = async (e: React.ChangeEvent<HTMLInputElement>, isEditMode = false) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingImage(true);
+    try {
+      const uploadedUrl = await apiService.uploadFileToStorage(file, 'groups');
+      if (isEditMode) {
+        setEditGroupImage(uploadedUrl);
+      } else {
+        setNewGroupImage(uploadedUrl);
+      }
+    } catch (err) {
+      console.error('Erro ao subir imagem do clube:', err);
+      setErrorMsg('Falha ao enviar foto do clube.');
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
+  // Handle Photo Select for New Group Cover
+  const handleCoverFileSelect = async (e: React.ChangeEvent<HTMLInputElement>, isEditMode = false) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingCover(true);
+    try {
+      const uploadedUrl = await apiService.uploadFileToStorage(file, 'groups');
+      if (isEditMode) {
+        setEditGroupCover(uploadedUrl);
+      } else {
+        setNewGroupCover(uploadedUrl);
+      }
+    } catch (err) {
+      console.error('Erro ao subir capa do clube:', err);
+      setErrorMsg('Falha ao enviar capa do clube.');
+    } finally {
+      setIsUploadingCover(false);
+    }
+  };
+
   // Handle Create Group Submission
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,11 +126,15 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
       const created = await apiService.createReadingGroup(
         newGroupName.trim(),
         newGroupDesc.trim(),
-        user
+        user,
+        newGroupImage || undefined,
+        newGroupCover || undefined
       );
 
       setNewGroupName('');
       setNewGroupDesc('');
+      setNewGroupImage('');
+      setNewGroupCover('');
       setShowCreateModal(false);
       await loadGroups();
       navigate(`/groups/${created.id}`);
@@ -90,6 +156,8 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
       await apiService.updateReadingGroup(editingGroup.id, {
         name: editGroupName.trim(),
         description: editGroupDesc.trim(),
+        image_url: editGroupImage || undefined,
+        cover_url: editGroupCover || undefined,
       });
 
       setEditingGroup(null);
@@ -160,7 +228,7 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
               Clubes Privados de Leitura
             </h1>
             <p className="text-xs text-gray-400 font-light mt-1 max-w-xl leading-relaxed">
-              Crie ou participe de grupos de leitura fechados. Adicione livros exclusivos apenas para o seu grupo e debata capítulos no mural de conversas.
+              Crie ou participe de grupos de leitura fechados. Adicione imagens de capa, livros exclusivos apenas para o seu grupo e debata no mural.
             </p>
           </div>
 
@@ -211,7 +279,7 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
             </div>
             <h3 className="font-serif-title text-lg font-bold text-white">Você não participa de nenhum clube ainda</h3>
             <p className="text-xs text-gray-400 leading-relaxed font-light">
-              Crie o seu próprio grupo privado e convide amigos com um código de convite, ou digite o código de um clube existente para ingressar!
+              Crie o seu próprio grupo privado com fotos e imagens de capa, convide amigos com um código de convite!
             </p>
             <div className="flex items-center gap-3 mt-2">
               <button
@@ -235,17 +303,29 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
               return (
                 <div
                   key={grp.id}
-                  className="group relative rounded-3xl glass-panel bg-[#131722] border border-white/10 p-6 flex flex-col justify-between gap-5 hover:border-amber-500/40 transition-all shadow-xl"
+                  className="group relative rounded-3xl glass-panel bg-[#131722] border border-white/10 overflow-hidden flex flex-col justify-between hover:border-amber-500/40 transition-all shadow-xl"
                 >
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between">
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 flex items-center gap-1">
+                  {/* BANNER DE CAPA DO CLUBE */}
+                  <div className="h-32 w-full relative overflow-hidden bg-gradient-to-r from-amber-500/20 via-indigo-500/20 to-amber-500/20">
+                    {grp.cover_url ? (
+                      <img
+                        src={grp.cover_url}
+                        alt={grp.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-tr from-amber-500/20 via-[#131722] to-indigo-500/30" />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#131722] via-[#131722]/40 to-transparent" />
+
+                    {/* TOP BADGE & ACTIONS */}
+                    <div className="absolute top-3 left-3 right-3 z-10 flex items-center justify-between">
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-black/60 backdrop-blur-md text-emerald-300 border border-emerald-500/30 flex items-center gap-1 shadow-md">
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                         Clube Privado
                       </span>
 
-                      {/* ACTIONS & INVITE CODE */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         {isOwner && (
                           <>
                             <button
@@ -253,15 +333,17 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
                                 setEditingGroup(grp);
                                 setEditGroupName(grp.name);
                                 setEditGroupDesc(grp.description || '');
+                                setEditGroupImage(grp.image_url || '');
+                                setEditGroupCover(grp.cover_url || '');
                               }}
-                              className="p-1.5 rounded-lg bg-black/40 hover:bg-amber-500 hover:text-black text-amber-300 border border-white/10 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-xl bg-black/60 backdrop-blur-md hover:bg-amber-500 hover:text-black text-amber-300 border border-white/10 transition-colors cursor-pointer"
                               title="Editar Clube"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               onClick={() => setDeletingGroupId(grp.id)}
-                              className="p-1.5 rounded-lg bg-black/40 hover:bg-red-500 hover:text-white text-gray-400 border border-white/10 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-xl bg-black/60 backdrop-blur-md hover:bg-red-500 hover:text-white text-gray-300 border border-white/10 transition-colors cursor-pointer"
                               title="Excluir Clube"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -271,7 +353,7 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
 
                         <button
                           onClick={() => copyToClipboard(grp.invite_code)}
-                          className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 hover:border-amber-500/40 text-[11px] text-amber-300 font-mono flex items-center gap-1.5 transition-all cursor-pointer"
+                          className="px-2.5 py-1 rounded-xl bg-black/60 backdrop-blur-md border border-white/10 hover:border-amber-500/40 text-[11px] text-amber-300 font-mono flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
                           title="Clique para copiar código de convite"
                         >
                           {copiedCode === grp.invite_code ? (
@@ -283,36 +365,57 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
                         </button>
                       </div>
                     </div>
-
-                    <h3 className="font-serif-title text-xl font-bold text-white group-hover:text-amber-300 transition-colors line-clamp-1">
-                      {grp.name}
-                    </h3>
-
-                    <p className="text-xs text-gray-400 font-light line-clamp-2 leading-relaxed">
-                      {grp.description || 'Sem descrição cadastrada.'}
-                    </p>
                   </div>
 
-                  {/* METRICS & ENTER LINK */}
-                  <div className="flex items-center justify-between border-t border-white/10 pt-4 mt-2">
-                    <div className="flex items-center gap-4 text-xs font-mono text-gray-400">
-                      <span className="flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5 text-amber-400" />
-                        {grp.members_count || 1} membros
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <BookOpen className="w-3.5 h-3.5 text-indigo-400" />
-                        {grp.books_count || 0} livros
-                      </span>
+                  {/* BODY COM LOGO DO GRUPO */}
+                  <div className="p-6 pt-0 flex flex-col justify-between flex-1 gap-4">
+                    <div className="flex flex-col gap-3">
+                      
+                      {/* FOTO DO CLUBE */}
+                      <div className="-mt-9 mb-1 relative z-10">
+                        {grp.image_url ? (
+                          <img
+                            src={grp.image_url}
+                            alt={grp.name}
+                            className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-500/40 shadow-xl bg-[#131722]"
+                          />
+                        ) : (
+                          <div className="w-16 h-16 rounded-2xl bg-[#131722] border-2 border-amber-500/40 flex items-center justify-center shadow-xl">
+                            <Users className="w-8 h-8 text-amber-400" />
+                          </div>
+                        )}
+                      </div>
+
+                      <h3 className="font-serif-title text-xl font-bold text-white group-hover:text-amber-300 transition-colors line-clamp-1">
+                        {grp.name}
+                      </h3>
+
+                      <p className="text-xs text-gray-400 font-light line-clamp-2 leading-relaxed">
+                        {grp.description || 'Sem descrição cadastrada.'}
+                      </p>
                     </div>
 
-                    <Link
-                      to={`/groups/${grp.id}`}
-                      className="p-2 rounded-xl bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500 hover:text-black transition-all flex items-center gap-1 text-xs font-bold"
-                    >
-                      <span>Acessar</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
+                    {/* METRICS & ENTER LINK */}
+                    <div className="flex items-center justify-between border-t border-white/10 pt-4 mt-2">
+                      <div className="flex items-center gap-4 text-xs font-mono text-gray-400">
+                        <span className="flex items-center gap-1">
+                          <Users className="w-3.5 h-3.5 text-amber-400" />
+                          {grp.members_count || 1} membros
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <BookOpen className="w-3.5 h-3.5 text-indigo-400" />
+                          {grp.books_count || 0} livros
+                        </span>
+                      </div>
+
+                      <Link
+                        to={`/groups/${grp.id}`}
+                        className="p-2.5 px-3.5 rounded-xl bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500 hover:text-black transition-all flex items-center gap-1.5 text-xs font-bold shadow-md"
+                      >
+                        <span>Acessar</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
                   </div>
                 </div>
               );
@@ -324,7 +427,7 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
       {/* EDIT GROUP MODAL */}
       {editingGroup && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-md glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl">
+          <div className="w-full max-w-lg glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
             
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-2">
@@ -357,8 +460,55 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
                   rows={3}
                   value={editGroupDesc}
                   onChange={(e) => setEditGroupDesc(e.target.value)}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-amber-500/50 font-serif"
+                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-amber-500/50"
                 />
+              </div>
+
+              {/* FOTO E CAPA EDIT INPUTS */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-gray-300">Foto / Logo do Clube</label>
+                  <input
+                    ref={editImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleImageFileSelect(e, true)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => editImageInputRef.current?.click()}
+                    className="p-3 rounded-xl bg-black/40 border border-white/10 hover:border-amber-500/40 text-xs font-semibold text-gray-300 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <Upload className="w-4 h-4 text-amber-400" />
+                    <span>{isUploadingImage ? 'Enviando...' : 'Alterar Foto'}</span>
+                  </button>
+                  {editGroupImage && (
+                    <img src={editGroupImage} alt="Preview" className="w-12 h-12 rounded-xl object-cover border border-white/10 mt-1" />
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-gray-300">Capa de Fundo (Banner)</label>
+                  <input
+                    ref={editCoverInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleCoverFileSelect(e, true)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => editCoverInputRef.current?.click()}
+                    className="p-3 rounded-xl bg-black/40 border border-white/10 hover:border-amber-500/40 text-xs font-semibold text-gray-300 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <ImageIcon className="w-4 h-4 text-indigo-400" />
+                    <span>{isUploadingCover ? 'Enviando...' : 'Alterar Capa'}</span>
+                  </button>
+                  {editGroupCover && (
+                    <img src={editGroupCover} alt="Preview" className="w-full h-12 rounded-xl object-cover border border-white/10 mt-1" />
+                  )}
+                </div>
               </div>
 
               <button
@@ -410,7 +560,7 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
       {/* CREATE CLUB MODAL */}
       {showCreateModal && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-md glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl">
+          <div className="w-full max-w-lg glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
             
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-2">
@@ -448,12 +598,99 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-semibold text-gray-300">Descrição / Proposta do Grupo</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   placeholder="Descreva o propósito do clube e quais temas ou livros serão debatidos..."
                   value={newGroupDesc}
                   onChange={(e) => setNewGroupDesc(e.target.value)}
                   className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-amber-500/50"
                 />
+              </div>
+
+              {/* FOTO E CAPA CREATION INPUTS */}
+              <div className="flex flex-col gap-3 p-4 rounded-2xl bg-black/40 border border-white/10">
+                <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <ImageIcon className="w-4 h-4" />
+                  <span>Imagens do Clube (Foto e Capa de Fundo)</span>
+                </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* FOTO DO CLUBE */}
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-semibold text-gray-300">Foto / Ícone do Clube</label>
+                    <input
+                      ref={imageInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleImageFileSelect(e, false)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isUploadingImage}
+                      onClick={() => imageInputRef.current?.click()}
+                      className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-300 flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{isUploadingImage ? 'Enviando...' : 'Escolher Foto'}</span>
+                    </button>
+                    {newGroupImage && (
+                      <div className="flex items-center gap-2 mt-1">
+                        <img src={newGroupImage} alt="Preview" className="w-10 h-10 rounded-xl object-cover border border-amber-500/40" />
+                        <span className="text-[10px] text-emerald-400 font-bold">Foto selecionada!</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* CAPA DO CLUBE */}
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-semibold text-gray-300">Capa de Fundo (Banner)</label>
+                    <input
+                      ref={coverInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleCoverFileSelect(e, false)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isUploadingCover}
+                      onClick={() => coverInputRef.current?.click()}
+                      className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-300 flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>{isUploadingCover ? 'Enviando...' : 'Escolher Capa'}</span>
+                    </button>
+                    {newGroupCover && (
+                      <div className="flex items-center gap-2 mt-1">
+                        <img src={newGroupCover} alt="Preview" className="w-16 h-8 rounded-lg object-cover border border-indigo-500/40" />
+                        <span className="text-[10px] text-emerald-400 font-bold">Capa selecionada!</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* PRESET COVER OPTIONS QUICK BAR */}
+                <div className="flex flex-col gap-1.5 mt-1">
+                  <span className="text-[10px] text-gray-400 font-light">Ou selecione uma capa temática pronta:</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {PRESET_COVERS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setNewGroupCover(preset.url)}
+                        className={`p-1.5 rounded-xl border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                          newGroupCover === preset.url
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-300'
+                            : 'border-white/10 bg-black/40 text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        <img src={preset.url} alt={preset.label} className="w-8 h-6 rounded object-cover" />
+                        <span className="text-[10px] font-semibold truncate">{preset.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
               </div>
 
               <button

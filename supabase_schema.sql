@@ -35,6 +35,7 @@ CREATE TABLE public.reading_groups (
   owner_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
   invite_code TEXT UNIQUE NOT NULL,
   is_private BOOLEAN DEFAULT true,
+  image_url TEXT,
   cover_url TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
