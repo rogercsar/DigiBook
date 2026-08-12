@@ -1794,6 +1794,12 @@ export async function getDashboardStats(userId: string): Promise<DashboardStats>
     if (count) totalUsers = count;
   } catch {}
 
+  let totalGroups = 0;
+  try {
+    const userGroups = await getReadingGroups(userId);
+    totalGroups = userGroups.length;
+  } catch {}
+
   const streak = await calculateReadingStreak(userId);
 
   return {
@@ -1803,6 +1809,7 @@ export async function getDashboardStats(userId: string): Promise<DashboardStats>
     booksReadThisWeek,
     booksReadThisMonth,
     totalRegisteredUsers: totalUsers,
+    totalReadingGroups: totalGroups,
     streak,
   };
 }

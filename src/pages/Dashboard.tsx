@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Clock, Sparkles, TrendingUp, BookCheck, ArrowRight, Play, Flame } from 'lucide-react';
+import { BookOpen, Clock, Sparkles, TrendingUp, BookCheck, ArrowRight, Play, Flame, Users } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { StatCard } from '../components/StatCard';
 import { BookCard } from '../components/BookCard';
@@ -93,11 +93,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
       </div>
 
       {/* STATS CARDS GRID */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <StatCard
           title="Ofensiva de Leitura"
           value={`${streak?.currentStreak || 0} dias`}
-          subtitle={`Recorde: ${streak?.longestStreak || 0} dias consecutivos 🔥`}
+          subtitle={`Recorde: ${streak?.longestStreak || 0} dias 🔥`}
           icon={Flame}
           color="amber"
         />
@@ -105,7 +105,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
         <StatCard
           title="Tempo Investido"
           value={`${stats?.totalReadingTimeMinutes || 0} min`}
-          subtitle={`Aproximadamente ${Math.round((stats?.totalReadingTimeMinutes || 0) / 60)} horas totais`}
+          subtitle={`Aprox. ${Math.round((stats?.totalReadingTimeMinutes || 0) / 60)}h totais`}
           icon={Clock}
           color="indigo"
         />
@@ -113,17 +113,25 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
         <StatCard
           title="Livros Concluídos"
           value={stats?.booksReadThisMonth || 0}
-          subtitle={`Hoje: ${stats?.booksReadToday || 0} | Esta Semana: ${stats?.booksReadThisWeek || 0}`}
+          subtitle={`Hoje: ${stats?.booksReadToday || 0} | Semana: ${stats?.booksReadThisWeek || 0}`}
           icon={BookCheck}
           color="emerald"
         />
 
         <StatCard
+          title="Clubes de Leitura"
+          value={`${stats?.totalReadingGroups || 0} ${stats?.totalReadingGroups === 1 ? 'clube' : 'clubes'}`}
+          subtitle="Comunidades ativas"
+          icon={Users}
+          color="purple"
+        />
+
+        <StatCard
           title="Total na Biblioteca"
           value={stats?.totalBooks || 0}
-          subtitle={`Membros ativos: ${stats?.totalRegisteredUsers || 1}`}
+          subtitle={`Leitores ativos: ${stats?.totalRegisteredUsers || 1}`}
           icon={BookOpen}
-          color="purple"
+          color="cyan"
         />
       </div>
 

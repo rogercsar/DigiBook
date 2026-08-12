@@ -170,5 +170,6 @@ export interface DashboardStats {
   booksReadThisWeek: number;
   booksReadThisMonth: number;
   totalRegisteredUsers: number;
+  totalReadingGroups?: number;
   streak?: ReadingStreak;
 }
