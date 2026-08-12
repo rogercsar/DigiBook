@@ -618,6 +618,8 @@ export async function deleteBook(id: string): Promise<void> {
 // PRIVATE READING GROUPS (CLUBES DE LEITURA)
 export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
   let dbMembers: GroupMember[] = [];
+  const targetId = groupId.trim().toLowerCase();
+
   try {
     const { data } = await supabase
       .from('group_members')
@@ -626,7 +628,10 @@ export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
     if (data && data.length > 0) dbMembers = data;
   } catch {}
 
-  const localMembers = getLocalStore<GroupMember[]>('group_members', []).filter((m) => m.group_id === groupId);
+  const allLocalMembers = getLocalStore<GroupMember[]>('group_members', []);
+  const localMembers = allLocalMembers.filter(
+    (m) => m.group_id && m.group_id.trim().toLowerCase() === targetId
+  );
 
   const memberMap = new Map<string, GroupMember>();
   
@@ -645,7 +650,7 @@ export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
   // 3. Fallback owner check if empty
   if (memberMap.size === 0) {
     const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
-    const g = localGroups.find((grp) => grp.id === groupId);
+    const g = localGroups.find((grp) => grp.id && grp.id.trim().toLowerCase() === targetId);
     if (g) {
       memberMap.set(g.owner_id, {
         id: 'gmb_owner_' + g.id,
@@ -731,26 +736,29 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
 }
 
 async function saveGroupMemberToDb(member: GroupMember): Promise<void> {
+  // 1. Profile sync only if user_id is valid UUID and not a guest
   try {
-    await supabase.from('profiles').upsert([
-      {
-        id: member.user_id,
-        email: 'leitor@dibook.com',
-        full_name: member.user_name,
-        avatar_url: member.user_avatar,
-        created_at: new Date().toISOString(),
-      }
-    ], { onConflict: 'id' });
+    if (member.user_id && !member.user_id.startsWith('usr_guest_')) {
+      await supabase.from('profiles').upsert([
+        {
+          id: member.user_id,
+          email: 'leitor@dibook.com',
+          full_name: member.user_name,
+          avatar_url: member.user_avatar,
+          created_at: new Date().toISOString(),
+        }
+      ], { onConflict: 'id' });
+    }
+  } catch {}
 
-    const { data: existing } = await supabase
-      .from('group_members')
-      .select('id')
-      .eq('group_id', member.group_id)
-      .eq('user_id', member.user_id);
-
+  // 2. Insert into group_members
+  try {
     const dbPayload = toDbGroupMember(member);
+    const { error: insertErr } = await supabase
+      .from('group_members')
+      .insert([dbPayload]);
 
-    if (existing && existing.length > 0) {
+    if (insertErr) {
       await supabase
         .from('group_members')
         .update({
@@ -760,22 +768,6 @@ async function saveGroupMemberToDb(member: GroupMember): Promise<void> {
         })
         .eq('group_id', member.group_id)
         .eq('user_id', member.user_id);
-    } else {
-      const { error: insertErr } = await supabase
-        .from('group_members')
-        .insert([dbPayload]);
-
-      if (insertErr) {
-        await supabase
-          .from('group_members')
-          .update({
-            user_name: member.user_name,
-            user_avatar: member.user_avatar,
-            role: member.role,
-          })
-          .eq('group_id', member.group_id)
-          .eq('user_id', member.user_id);
-      }
     }
   } catch (err) {
     console.warn('Aviso ao salvar membro no DB:', err);
