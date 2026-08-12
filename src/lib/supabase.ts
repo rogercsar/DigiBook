@@ -381,8 +381,19 @@ export async function linkBookToGroup(groupId: string, bookId: string): Promise<
   }
 
   try {
-    await supabase.from('group_books').upsert([linkObj], { onConflict: 'group_id,book_id' });
-  } catch {}
+    const { data: existing } = await supabase
+      .from('group_books')
+      .select('id')
+      .eq('group_id', groupId)
+      .eq('book_id', bookId)
+      .maybeSingle();
+
+    if (!existing) {
+      await supabase.from('group_books').insert([linkObj]);
+    }
+  } catch (err) {
+    console.warn('Aviso ao vincular livro no Supabase DB:', err);
+  }
 }
 
 // BOOKS
