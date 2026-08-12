@@ -9,13 +9,15 @@ import { Books } from './pages/Books';
 import { BookDetail } from './pages/BookDetail';
 import { UploadBook } from './pages/UploadBook';
 import { ReadingGoals } from './pages/ReadingGoals';
+import { ReadingGroups } from './pages/ReadingGroups';
+import { GroupDetail } from './pages/GroupDetail';
 import { Reader } from './pages/Reader';
 import { AIChat } from './pages/AIChat';
 import { Profile } from './pages/Profile';
 import type { UserProfile } from './types';
 import { apiService } from './lib/supabase';
 
-export function App() {
+export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -90,6 +92,8 @@ export function App() {
                       <Route path="/dashboard" element={<Dashboard user={user} />} />
                       <Route path="/books" element={<Books user={user} />} />
                       <Route path="/books/:id" element={<BookDetail user={user} />} />
+                      <Route path="/groups" element={<ReadingGroups user={user} />} />
+                      <Route path="/groups/:id" element={<GroupDetail user={user} />} />
                       <Route path="/upload" element={<UploadBook user={user} />} />
                       <Route path="/goals" element={<ReadingGoals user={user} />} />
                       <Route path="/chat" element={<AIChat user={user} />} />
@@ -103,12 +107,11 @@ export function App() {
                           />
                         }
                       />
-                      <Route path="*" element={<Navigate to="/dashboard" replace />} />
                     </Routes>
                   </main>
                 </div>
 
-                {/* Mobile-First Bottom Navigation Bar */}
+                {/* Mobile Bottom Bar Nav */}
                 <MobileNav />
               </div>
             ) : (
@@ -121,5 +124,3 @@ export function App() {
     </BrowserRouter>
   );
 }
-
-export default App;

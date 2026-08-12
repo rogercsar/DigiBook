@@ -1,0 +1,534 @@
+import React, { useEffect, useState } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
+import { 
+  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X 
+} from 'lucide-react';
+import type { Book, GroupDiscussion, GroupMember, ReadingGroup, UserProfile } from '../types';
+import { apiService } from '../lib/supabase';
+import { parsePDFFile } from '../lib/pdfUtils';
+import { generateAISummaryAndChapters } from '../lib/aiSearch';
+
+interface GroupDetailProps {
+  user: UserProfile | null;
+}
+
+export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+
+  const [group, setGroup] = useState<ReadingGroup | null>(null);
+  const [members, setMembers] = useState<GroupMember[]>([]);
+  const [groupBooks, setGroupBooks] = useState<Book[]>([]);
+  const [discussions, setDiscussions] = useState<GroupDiscussion[]>([]);
+
+  const [activeTab, setActiveTab] = useState<'books' | 'wall' | 'members'>('books');
+  const [isLoading, setIsLoading] = useState(true);
+
+  // New Discussion Form State
+  const [newDiscussionText, setNewDiscussionText] = useState('');
+  const [selectedBookForDiscussion, setSelectedBookForDiscussion] = useState<string>('');
+  const [isPostingDiscussion, setIsPostingDiscussion] = useState(false);
+
+  // Group Book Upload Modal State
+  const [showAddBookModal, setShowAddBookModal] = useState(false);
+  const [bookFile, setBookFile] = useState<File | null>(null);
+  const [bookTitle, setBookTitle] = useState('');
+  const [bookAuthor, setBookAuthor] = useState('');
+  const [bookCategory] = useState('Outros');
+  const [bookSummary, setBookSummary] = useState('');
+  const [isParsingBook, setIsParsingBook] = useState(false);
+  const [isUploadingBook, setIsUploadingBook] = useState(false);
+
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  useEffect(() => {
+    async function loadGroupData() {
+      if (!id || !user) return;
+      setIsLoading(true);
+      try {
+        const groupList = await apiService.getReadingGroups(user.id);
+        const found = groupList.find((g) => g.id === id);
+
+        if (!found) {
+          navigate('/groups');
+          return;
+        }
+
+        setGroup(found);
+
+        const [mList, bList, dList] = await Promise.all([
+          apiService.getGroupMembers(id),
+          apiService.getBooks(id),
+          apiService.getGroupDiscussions(id),
+        ]);
+
+        setMembers(mList);
+        setGroupBooks(bList);
+        setDiscussions(dList);
+      } catch (err) {
+        console.error('Error loading group detail:', err);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    loadGroupData();
+  }, [id, user, navigate]);
+
+  const copyInviteCode = () => {
+    if (!group) return;
+    navigator.clipboard.writeText(group.invite_code);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2500);
+  };
+
+  // Submit Discussion
+  const handlePostDiscussion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!group || !user || !newDiscussionText.trim() || isPostingDiscussion) return;
+
+    setIsPostingDiscussion(true);
+    try {
+      const selectedB = groupBooks.find((b) => b.id === selectedBookForDiscussion);
+      await apiService.addGroupDiscussion(
+        group.id,
+        user,
+        newDiscussionText.trim(),
+        selectedB?.id,
+        selectedB?.title
+      );
+
+      setNewDiscussionText('');
+      setSelectedBookForDiscussion('');
+      const updatedD = await apiService.getGroupDiscussions(group.id);
+      setDiscussions(updatedD);
+    } catch (err) {
+      console.error('Error posting discussion:', err);
+    } finally {
+      setIsPostingDiscussion(false);
+    }
+  };
+
+  // Handle Book File Selection for Group
+  const handleGroupBookSelect = async (file: File) => {
+    setBookFile(file);
+    const cleanTitle = file.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' ');
+    setBookTitle(cleanTitle);
+
+    setIsParsingBook(true);
+    try {
+      const parsed = await parsePDFFile(file);
+      const fullText = parsed.chunks ? parsed.chunks.map((c) => c.content).join(' ') : parsed.rawText;
+      const aiRes = await generateAISummaryAndChapters(fullText, cleanTitle, bookAuthor || 'Autor');
+      setBookSummary(aiRes.summary);
+    } catch (err) {
+      console.warn('Error parsing PDF for group:', err);
+    } finally {
+      setIsParsingBook(false);
+    }
+  };
+
+  // Submit Exclusive Group Book
+  const handleUploadGroupBook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!group || !user || !bookFile || isUploadingBook) return;
+
+    setIsUploadingBook(true);
+    try {
+      const pdfPublicUrl = await apiService.uploadPDFToStorage(bookFile);
+
+      await apiService.addBook({
+        user_id: user.id,
+        group_id: group.id,
+        title: bookTitle || bookFile.name.replace(/\.pdf$/i, ''),
+        author: bookAuthor || 'Autor Desconhecido',
+        category: bookCategory,
+        description: bookSummary || 'Livro exclusivo do grupo.',
+        summary: bookSummary || 'Livro exclusivo do grupo.',
+        cover_url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80',
+        file_url: pdfPublicUrl,
+        pages_count: 100,
+        estimated_read_time_min: 60,
+        file_size_bytes: bookFile.size,
+        is_public: false,
+      });
+
+      setShowAddBookModal(false);
+      setBookFile(null);
+      setBookTitle('');
+      setBookAuthor('');
+      setBookSummary('');
+
+      const updatedBooks = await apiService.getBooks(group.id);
+      setGroupBooks(updatedBooks);
+    } catch (err) {
+      console.error('Error uploading group book:', err);
+    } finally {
+      setIsUploadingBook(false);
+    }
+  };
+
+  if (isLoading) {
+    return <div className="py-24 text-center text-xs text-gray-400">Carregando detalhes do clube...</div>;
+  }
+
+  if (!group) return null;
+
+  return (
+    <div className="max-w-6xl mx-auto flex flex-col gap-8 pb-12">
+      
+      {/* HEADER BAR */}
+      <div className="glass-panel p-6 sm:p-8 rounded-3xl bg-[#131722] border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-xl">
+        <div className="flex items-start gap-4">
+          <Link
+            to="/groups"
+            className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/5 transition-colors shrink-0 mt-1"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                Clube Privado Exclusivo
+              </span>
+            </div>
+
+            <h1 className="font-serif-title text-2xl sm:text-3xl font-bold text-white">
+              {group.name}
+            </h1>
+            <p className="text-xs text-gray-400 font-light max-w-xl leading-relaxed">
+              {group.description || 'Sem descrição.'}
+            </p>
+          </div>
+        </div>
+
+        {/* INVITE CODE SHARE BUTTON */}
+        <div className="flex items-center gap-3 bg-black/40 p-3 rounded-2xl border border-white/10 shrink-0">
+          <div className="flex flex-col">
+            <span className="text-[10px] text-gray-400 uppercase font-semibold">Código de Convite</span>
+            <span className="text-sm font-bold text-amber-300 font-mono">{group.invite_code}</span>
+          </div>
+
+          <button
+            onClick={copyInviteCode}
+            className="px-3.5 py-2 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-md"
+          >
+            {copiedCode ? (
+              <>
+                <Check className="w-4 h-4" />
+                <span>Copiado!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                <span>Copiar Convite</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* TABS SELECTOR */}
+      <div className="flex bg-black/40 p-1.5 rounded-2xl border border-white/10 max-w-md">
+        <button
+          onClick={() => setActiveTab('books')}
+          className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            activeTab === 'books' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-white'
+          }`}
+        >
+          <BookOpen className="w-4 h-4" />
+          <span>Livros Exclusivos ({groupBooks.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('wall')}
+          className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            activeTab === 'wall' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-white'
+          }`}
+        >
+          <MessageSquare className="w-4 h-4" />
+          <span>Mural de Debates ({discussions.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('members')}
+          className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            activeTab === 'members' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-white'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Membros ({members.length})</span>
+        </button>
+      </div>
+
+      {/* TAB 1: EXCLUSIVE GROUP BOOKS */}
+      {activeTab === 'books' && (
+        <div className="flex flex-col gap-6">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif-title text-xl font-bold text-white">Acervo Restrito do Clube</h2>
+            <button
+              onClick={() => setShowAddBookModal(true)}
+              className="px-4 py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-lg"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Adicionar Livro ao Clube</span>
+            </button>
+          </div>
+
+          {groupBooks.length === 0 ? (
+            <div className="glass-panel p-12 rounded-3xl bg-[#131722] border border-white/10 text-center flex flex-col items-center gap-3">
+              <BookOpen className="w-10 h-10 text-amber-400" />
+              <h3 className="font-serif-title text-base font-bold text-white">Nenhum livro cadastrado neste clube</h3>
+              <p className="text-xs text-gray-400 font-light max-w-sm">
+                Adicione arquivos em PDF exclusivos para os membros deste clube lerem em conjunto.
+              </p>
+              <button
+                onClick={() => setShowAddBookModal(true)}
+                className="px-4 py-2 bg-amber-500 text-black font-bold text-xs rounded-xl mt-2"
+              >
+                Adicionar Primeiro Livro
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {groupBooks.map((b) => (
+                <div
+                  key={b.id}
+                  className="glass-panel bg-[#131722] border border-white/10 rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-amber-500/40 transition-all"
+                >
+                  <div className="flex items-start gap-4">
+                    <img
+                      src={b.cover_url || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80'}
+                      alt={b.title}
+                      className="w-16 h-24 object-cover rounded-xl border border-white/10 shrink-0"
+                    />
+                    <div className="flex flex-col truncate">
+                      <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">{b.category}</span>
+                      <h4 className="font-serif-title text-base font-bold text-white truncate mt-0.5">{b.title}</h4>
+                      <span className="text-xs text-gray-400 font-light truncate">{b.author}</span>
+                      <span className="text-[10px] text-gray-500 font-mono mt-2">{b.pages_count} páginas</span>
+                    </div>
+                  </div>
+
+                  <Link
+                    to={`/read/${b.id}`}
+                    className="w-full py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    <span>Ler Obra Exclusiva</span>
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: WALL & DISCUSSIONS */}
+      {activeTab === 'wall' && (
+        <div className="flex flex-col gap-6">
+          
+          {/* NEW POST FORM */}
+          <form onSubmit={handlePostDiscussion} className="glass-panel p-5 rounded-3xl bg-[#131722] border border-white/10 flex flex-col gap-3">
+            <span className="text-xs font-bold text-white flex items-center gap-1.5">
+              <MessageSquare className="w-4 h-4 text-amber-400" />
+              <span>Publicar Comentário no Mural do Clube</span>
+            </span>
+
+            {/* OPTIONAL LINK TO A GROUP BOOK */}
+            {groupBooks.length > 0 && (
+              <select
+                value={selectedBookForDiscussion}
+                onChange={(e) => setSelectedBookForDiscussion(e.target.value)}
+                className="bg-[#0c0e14] border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-300 focus:outline-none max-w-xs font-medium"
+              >
+                <option value="">Debate Geral (Sem livro específico)</option>
+                {groupBooks.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    Relacionado a: {b.title}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <textarea
+              rows={3}
+              required
+              placeholder="Compartilhe seus pensamentos, trechos marcantes ou dúvidas sobre os livros com o clube..."
+              value={newDiscussionText}
+              onChange={(e) => setNewDiscussionText(e.target.value)}
+              className="w-full bg-black/40 border border-white/10 rounded-xl p-3.5 text-xs text-white leading-relaxed focus:outline-none focus:border-amber-500/50"
+            />
+
+            <button
+              type="submit"
+              disabled={!newDiscussionText.trim() || isPostingDiscussion}
+              className="py-2.5 px-5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black text-xs font-bold flex items-center justify-center gap-2 transition-all self-end disabled:opacity-50 cursor-pointer shadow-lg"
+            >
+              <Send className="w-3.5 h-3.5 text-black" />
+              <span>{isPostingDiscussion ? 'Publicando...' : 'Publicar no Mural'}</span>
+            </button>
+          </form>
+
+          {/* DISCUSSIONS FEED */}
+          {discussions.length === 0 ? (
+            <div className="py-12 text-center text-xs text-gray-400 italic">
+              Nenhuma publicação no mural ainda. Seja o primeiro a iniciar o debate!
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {discussions.map((dsc) => (
+                <div
+                  key={dsc.id}
+                  className="glass-panel p-5 rounded-2xl bg-[#131722] border border-white/10 flex flex-col gap-3 text-left"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <img
+                        src={dsc.user_avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(dsc.user_name)}`}
+                        alt={dsc.user_name}
+                        className="w-8 h-8 rounded-full object-cover border border-amber-500/30"
+                      />
+                      <div className="flex flex-col">
+                        <span className="text-xs font-bold text-white">{dsc.user_name}</span>
+                        <span className="text-[10px] text-gray-400 font-mono">
+                          {new Date(dsc.created_at).toLocaleDateString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    </div>
+
+                    {dsc.book_title && (
+                      <span className="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 text-[10px] font-mono">
+                        📖 {dsc.book_title}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs sm:text-sm text-gray-200 leading-relaxed font-sans whitespace-pre-wrap">
+                    {dsc.content}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+        </div>
+      )}
+
+      {/* TAB 3: MEMBERS LIST */}
+      {activeTab === 'members' && (
+        <div className="flex flex-col gap-4">
+          <h2 className="font-serif-title text-xl font-bold text-white">Participantes do Clube</h2>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {members.map((m) => (
+              <div
+                key={m.id}
+                className="p-4 rounded-2xl glass-panel bg-[#131722] border border-white/10 flex items-center gap-3.5"
+              >
+                <img
+                  src={m.user_avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(m.user_name)}`}
+                  alt={m.user_name}
+                  className="w-10 h-10 rounded-full object-cover border border-amber-500/40"
+                />
+                <div className="flex flex-col truncate">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-white truncate">{m.user_name}</span>
+                    {m.role === 'owner' && (
+                      <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                        Dono do Clube
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-gray-400 font-mono">
+                    Entrou em {new Date(m.joined_at).toLocaleDateString('pt-BR')}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ADD EXCLUSIVE BOOK MODAL */}
+      {showAddBookModal && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+          <div className="w-full max-w-lg glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl">
+            
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-amber-400" />
+                <h3 className="font-serif-title text-lg font-bold text-white">Adicionar Livro Exclusivo ao Clube</h3>
+              </div>
+              <button
+                onClick={() => setShowAddBookModal(false)}
+                className="p-1 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUploadGroupBook} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-gray-300">Arquivo PDF do Livro *</label>
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  required
+                  onChange={(e) => e.target.files?.[0] && handleGroupBookSelect(e.target.files[0])}
+                  className="text-xs text-gray-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-amber-500 file:text-black hover:file:bg-amber-400 cursor-pointer"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-gray-300">Título *</label>
+                  <input
+                    type="text"
+                    required
+                    value={bookTitle}
+                    onChange={(e) => setBookTitle(e.target.value)}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-gray-300">Autor *</label>
+                  <input
+                    type="text"
+                    required
+                    value={bookAuthor}
+                    onChange={(e) => setBookAuthor(e.target.value)}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-gray-300">Resumo Gerado pela IA</label>
+                <textarea
+                  rows={4}
+                  value={bookSummary}
+                  onChange={(e) => setBookSummary(e.target.value)}
+                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white leading-relaxed focus:outline-none font-serif"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={!bookFile || isUploadingBook || isParsingBook}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer mt-2 disabled:opacity-50"
+              >
+                <Upload className="w-4 h-4 text-black" />
+                <span>{isUploadingBook ? 'Enviando Livro Exclusivo...' : 'Salvar no Acervo do Clube'}</span>
+              </button>
+            </form>
+
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+};

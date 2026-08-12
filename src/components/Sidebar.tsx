@@ -1,11 +1,12 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, BookOpen, Target, Upload, Bot, User, Sparkles } from 'lucide-react';
+import { LayoutDashboard, BookOpen, Target, Users, Upload, Bot, User, Sparkles } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
   const navItems = [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/books', label: 'Biblioteca de Livros', icon: BookOpen },
+    { to: '/groups', label: 'Clubes de Leitura', icon: Users, badge: 'Privado' },
     { to: '/goals', label: 'Metas de Leitura', icon: Target },
     { to: '/upload', label: 'Fazer Upload PDF', icon: Upload },
     { to: '/chat', label: 'Chat IA nos Livros', icon: Bot, badge: 'IA' },
@@ -36,7 +37,11 @@ export const Sidebar: React.FC = () => {
                 <span>{item.label}</span>
               </div>
               {item.badge && (
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                  item.badge === 'Privado'
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                    : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30'
+                }`}>
                   {item.badge}
                 </span>
               )}

@@ -4,6 +4,10 @@
 -- ==========================================
 
 -- 1. DROP EXISTING TABLES & POLICIES WITH CASCADE
+DROP TABLE IF EXISTS public.group_discussions CASCADE;
+DROP TABLE IF EXISTS public.group_members CASCADE;
+DROP TABLE IF EXISTS public.reading_groups CASCADE;
+DROP TABLE IF EXISTS public.book_reviews CASCADE;
 DROP TABLE IF EXISTS public.book_notes CASCADE;
 DROP TABLE IF EXISTS public.book_highlights CASCADE;
 DROP TABLE IF EXISTS public.reading_goals CASCADE;
@@ -13,7 +17,7 @@ DROP TABLE IF EXISTS public.book_chunks CASCADE;
 DROP TABLE IF EXISTS public.books CASCADE;
 DROP TABLE IF EXISTS public.profiles CASCADE;
 
--- 2. PROFILES TABLE (TEXT PRIMARY KEY)
+-- 2. PROFILES TABLE
 CREATE TABLE public.profiles (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL,
@@ -22,10 +26,35 @@ CREATE TABLE public.profiles (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 3. BOOKS TABLE (TEXT PRIMARY KEY & USER_ID)
+-- 3. READING GROUPS TABLE (CLUBES DE LEITURA PRIVADOS)
+CREATE TABLE public.reading_groups (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT,
+  owner_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  invite_code TEXT UNIQUE NOT NULL,
+  is_private BOOLEAN DEFAULT true,
+  cover_url TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 4. GROUP MEMBERS TABLE
+CREATE TABLE public.group_members (
+  id TEXT PRIMARY KEY,
+  group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  user_name TEXT,
+  user_avatar TEXT,
+  role TEXT DEFAULT 'member', -- 'owner', 'member'
+  joined_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  UNIQUE(group_id, user_id)
+);
+
+-- 5. BOOKS TABLE (COM SUPORTE A GRUPO PRIVADO)
 CREATE TABLE public.books (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   author TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT 'Outros',
@@ -38,7 +67,32 @@ CREATE TABLE public.books (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 4. READING PROGRESS TABLE (TEXT PRIMARY KEY)
+-- 6. BOOK REVIEWS TABLE (AVALIAÇÃO E COMENTÁRIOS)
+CREATE TABLE public.book_reviews (
+  id TEXT PRIMARY KEY,
+  book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  user_name TEXT NOT NULL,
+  user_avatar TEXT,
+  rating INTEGER CHECK (rating >= 1 AND rating <= 5) NOT NULL,
+  comment TEXT NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  UNIQUE(book_id, user_id)
+);
+
+-- 7. GROUP DISCUSSIONS TABLE (MURAL DO CLUBE)
+CREATE TABLE public.group_discussions (
+  id TEXT PRIMARY KEY,
+  group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
+  book_id TEXT REFERENCES public.books(id) ON DELETE SET NULL,
+  user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  user_name TEXT NOT NULL,
+  user_avatar TEXT,
+  content TEXT NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 8. READING PROGRESS TABLE
 CREATE TABLE public.reading_progress (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -50,7 +104,7 @@ CREATE TABLE public.reading_progress (
   UNIQUE(user_id, book_id)
 );
 
--- 5. READING LOGS TABLE
+-- 9. READING LOGS TABLE
 CREATE TABLE public.reading_logs (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -61,7 +115,7 @@ CREATE TABLE public.reading_logs (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 6. BOOK CHUNKS TABLE FOR AI SEARCH
+-- 10. BOOK CHUNKS TABLE FOR AI SEARCH
 CREATE TABLE public.book_chunks (
   id TEXT PRIMARY KEY,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
@@ -69,13 +123,13 @@ CREATE TABLE public.book_chunks (
   content TEXT NOT NULL
 );
 
--- 7. READING GOALS TABLE (METAS DE LEITURA)
+-- 11. READING GOALS TABLE
 CREATE TABLE public.reading_goals (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
-  timeframe TEXT NOT NULL, -- 'daily', 'weekly', 'monthly', 'annual'
-  target_type TEXT NOT NULL, -- 'time', 'pages', 'books'
+  timeframe TEXT NOT NULL,
+  target_type TEXT NOT NULL,
   target_value INTEGER NOT NULL,
   category TEXT DEFAULT 'Todas',
   book_ids TEXT[] DEFAULT '{}',
@@ -83,7 +137,7 @@ CREATE TABLE public.reading_goals (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 8. BOOK HIGHLIGHTS TABLE (DESTAQUES / GRIFOS)
+-- 12. BOOK HIGHLIGHTS TABLE
 CREATE TABLE public.book_highlights (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -94,7 +148,7 @@ CREATE TABLE public.book_highlights (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 9. BOOK NOTES TABLE (NOTAS DE LEITURA)
+-- 13. BOOK NOTES TABLE
 CREATE TABLE public.book_notes (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -104,9 +158,13 @@ CREATE TABLE public.book_notes (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 10. ENABLE ROW LEVEL SECURITY & POLICIES
+-- 14. ENABLE ROW LEVEL SECURITY & POLICIES
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reading_groups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.books ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.book_reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_discussions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reading_progress ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reading_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.book_chunks ENABLE ROW LEVEL SECURITY;
@@ -119,10 +177,28 @@ CREATE POLICY "Public profiles viewable" ON public.profiles FOR SELECT USING (tr
 CREATE POLICY "Profiles insertable" ON public.profiles FOR INSERT WITH CHECK (true);
 CREATE POLICY "Profiles updatable" ON public.profiles FOR UPDATE USING (true);
 
+CREATE POLICY "Groups viewable" ON public.reading_groups FOR SELECT USING (true);
+CREATE POLICY "Groups insertable" ON public.reading_groups FOR INSERT WITH CHECK (true);
+CREATE POLICY "Groups updatable" ON public.reading_groups FOR UPDATE USING (true);
+CREATE POLICY "Groups deletable" ON public.reading_groups FOR DELETE USING (true);
+
+CREATE POLICY "Group members viewable" ON public.group_members FOR SELECT USING (true);
+CREATE POLICY "Group members insertable" ON public.group_members FOR INSERT WITH CHECK (true);
+CREATE POLICY "Group members deletable" ON public.group_members FOR DELETE USING (true);
+
 CREATE POLICY "Books viewable by everyone" ON public.books FOR SELECT USING (true);
 CREATE POLICY "Books insertable by everyone" ON public.books FOR INSERT WITH CHECK (true);
 CREATE POLICY "Books updatable by everyone" ON public.books FOR UPDATE USING (true);
 CREATE POLICY "Books deletable by everyone" ON public.books FOR DELETE USING (true);
+
+CREATE POLICY "Reviews viewable" ON public.book_reviews FOR SELECT USING (true);
+CREATE POLICY "Reviews insertable" ON public.book_reviews FOR INSERT WITH CHECK (true);
+CREATE POLICY "Reviews updatable" ON public.book_reviews FOR UPDATE USING (true);
+CREATE POLICY "Reviews deletable" ON public.book_reviews FOR DELETE USING (true);
+
+CREATE POLICY "Discussions viewable" ON public.group_discussions FOR SELECT USING (true);
+CREATE POLICY "Discussions insertable" ON public.group_discussions FOR INSERT WITH CHECK (true);
+CREATE POLICY "Discussions deletable" ON public.group_discussions FOR DELETE USING (true);
 
 CREATE POLICY "Progress viewable" ON public.reading_progress FOR SELECT USING (true);
 CREATE POLICY "Progress insertable" ON public.reading_progress FOR INSERT WITH CHECK (true);

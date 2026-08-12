@@ -32,8 +32,58 @@ export interface Book {
   estimated_read_time_min: number;
   file_size_bytes?: number;
   is_public?: boolean;
+  group_id?: string;
+  average_rating?: number;
+  total_reviews?: number;
   created_at: string;
   user_progress?: ReadingProgress;
+}
+
+export interface BookReview {
+  id: string;
+  book_id: string;
+  user_id: string;
+  user_name: string;
+  user_avatar?: string;
+  rating: number; // 1 to 5
+  comment: string;
+  created_at: string;
+}
+
+export interface ReadingGroup {
+  id: string;
+  name: string;
+  description?: string;
+  owner_id: string;
+  owner_name?: string;
+  invite_code: string;
+  is_private: boolean;
+  cover_url?: string;
+  members_count?: number;
+  books_count?: number;
+  created_at: string;
+}
+
+export interface GroupMember {
+  id: string;
+  group_id: string;
+  user_id: string;
+  user_name: string;
+  user_avatar?: string;
+  role: 'owner' | 'member';
+  joined_at: string;
+}
+
+export interface GroupDiscussion {
+  id: string;
+  group_id: string;
+  book_id?: string;
+  book_title?: string;
+  user_id: string;
+  user_name: string;
+  user_avatar?: string;
+  content: string;
+  created_at: string;
 }
 
 export interface ReadingLog {

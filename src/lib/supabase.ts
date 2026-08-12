@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import type { 
   Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk, 
-  ReadingGoal, BookHighlight, BookNote, ReadingStreak 
+  ReadingGoal, BookHighlight, BookNote, ReadingStreak, BookReview, ReadingGroup, 
+  GroupMember, GroupDiscussion 
 } from '../types';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
@@ -46,6 +47,7 @@ function toDbBook(book: Partial<Book>) {
   const dbObj: Record<string, any> = {};
   if (book.id !== undefined) dbObj.id = book.id;
   if (book.user_id !== undefined) dbObj.user_id = book.user_id;
+  if (book.group_id !== undefined) dbObj.group_id = book.group_id;
   if (book.title !== undefined) dbObj.title = book.title;
   if (book.author !== undefined) dbObj.author = book.author;
   if (book.category !== undefined) dbObj.category = book.category;
@@ -59,7 +61,6 @@ function toDbBook(book: Partial<Book>) {
   return dbObj;
 }
 
-// Default initial category list
 const DEFAULT_CATEGORIES = [
   'Ficção',
   'Tecnologia',
@@ -101,18 +102,6 @@ const INITIAL_REAL_BOOKS: Book[] = [
     created_at: new Date(Date.now() - 86400000).toISOString(),
   },
 ];
-
-const existingLocal = getLocalStore<Book[]>('books', []);
-const cleanedLocal = existingLocal.filter(
-  (b) =>
-    !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id) &&
-    !b.id.startsWith('bk_stg_') &&
-    !/^\d{10,}_/.test(b.title)
-);
-
-if (existingLocal.length !== cleanedLocal.length) {
-  setLocalStore('books', cleanedLocal);
-}
 
 export const apiService = {
   // CATEGORIES MANAGEMENT
@@ -287,15 +276,18 @@ export const apiService = {
     return this.uploadFileToStorage(file, 'pdfs');
   },
 
-  // BOOKS
-  async getBooks(): Promise<Book[]> {
+  // BOOKS & RATINGS
+  async getBooks(groupId?: string): Promise<Book[]> {
     let supabaseBooks: Book[] = [];
     try {
-      const { data, error } = await supabase
-        .from('books')
-        .select('*')
-        .order('created_at', { ascending: false });
+      let query = supabase.from('books').select('*').order('created_at', { ascending: false });
+      if (groupId) {
+        query = query.eq('group_id', groupId);
+      } else {
+        query = query.is('group_id', null);
+      }
 
+      const { data, error } = await query;
       if (!error && data) {
         supabaseBooks = data.filter(
           (b) => !b.id.startsWith('bk_stg_') && !/^\d{10,}_/.test(b.title)
@@ -309,6 +301,12 @@ export const apiService = {
         !b.id.startsWith('bk_stg_') &&
         !/^\d{10,}_/.test(b.title)
     );
+
+    if (groupId) {
+      localBooks = localBooks.filter((b) => b.group_id === groupId);
+    } else {
+      localBooks = localBooks.filter((b) => !b.group_id);
+    }
 
     const bookMap = new Map<string, Book>();
     const seenUrls = new Set<string>();
@@ -327,31 +325,53 @@ export const apiService = {
       }
     }
 
-    if (bookMap.size === 0) {
+    if (bookMap.size === 0 && !groupId) {
       for (const b of INITIAL_REAL_BOOKS) {
         bookMap.set(b.id, b);
       }
       setLocalStore('books', INITIAL_REAL_BOOKS);
     }
 
-    const resultBooks = Array.from(bookMap.values()).sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    // Attach average ratings for each book
+    const resultBooks = await Promise.all(
+      Array.from(bookMap.values()).map(async (b) => {
+        const { avg, count } = await this.getBookRatingSummary(b.id);
+        return {
+          ...b,
+          average_rating: avg,
+          total_reviews: count,
+        };
+      })
     );
 
-    setLocalStore('books', resultBooks);
+    resultBooks.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
     return resultBooks;
   },
 
   async getBookById(id: string): Promise<Book | null> {
-    const books = await this.getBooks();
-    return books.find((b) => b.id === id) || null;
+    try {
+      const { data } = await supabase.from('books').select('*').eq('id', id).maybeSingle();
+      if (data) {
+        const { avg, count } = await this.getBookRatingSummary(id);
+        return { ...data, average_rating: avg, total_reviews: count };
+      }
+    } catch {}
+
+    const books = getLocalStore<Book[]>('books', []);
+    const found = books.find((b) => b.id === id);
+    if (found) {
+      const { avg, count } = await this.getBookRatingSummary(id);
+      return { ...found, average_rating: avg, total_reviews: count };
+    }
+
+    return null;
   },
 
   async addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promise<Book> {
     const newBook: Book = {
       id: 'bk_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
       ...bookData,
-      is_public: true,
+      is_public: !bookData.group_id,
       created_at: new Date().toISOString(),
     };
 
@@ -418,13 +438,8 @@ export const apiService = {
     const localBooks = getLocalStore<Book[]>('books', []);
     setLocalStore('books', localBooks.filter((b) => b.id !== id));
 
-    const localProgresses = getLocalStore<ReadingProgress[]>('progress', []);
-    setLocalStore('progress', localProgresses.filter((p) => p.book_id !== id));
-
-    const localChunks = getLocalStore<BookChunk[]>('chunks', []);
-    setLocalStore('chunks', localChunks.filter((c) => c.book_id !== id));
-
     try {
+      await supabase.from('book_reviews').delete().eq('book_id', id);
       await supabase.from('book_highlights').delete().eq('book_id', id);
       await supabase.from('book_notes').delete().eq('book_id', id);
       await supabase.from('book_chunks').delete().eq('book_id', id);
@@ -434,6 +449,277 @@ export const apiService = {
     } catch (err) {
       console.warn('Erro ao deletar livro do Supabase:', err);
     }
+  },
+
+  // BOOK REVIEWS & RATING SYSTEM
+  async getBookReviews(bookId: string): Promise<BookReview[]> {
+    let dbReviews: BookReview[] = [];
+    try {
+      const { data } = await supabase
+        .from('book_reviews')
+        .select('*')
+        .eq('book_id', bookId)
+        .order('created_at', { ascending: false });
+      if (data) dbReviews = data;
+    } catch {}
+
+    const localReviews = getLocalStore<BookReview[]>('reviews', []).filter((r) => r.book_id === bookId);
+
+    const reviewMap = new Map<string, BookReview>();
+    for (const r of localReviews) reviewMap.set(r.id, r);
+    for (const r of dbReviews) reviewMap.set(r.id, r);
+
+    return Array.from(reviewMap.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  },
+
+  async getBookRatingSummary(bookId: string): Promise<{ avg: number; count: number }> {
+    const reviews = await this.getBookReviews(bookId);
+    if (reviews.length === 0) return { avg: 0, count: 0 };
+    const total = reviews.reduce((sum, r) => sum + r.rating, 0);
+    return {
+      avg: Number((total / reviews.length).toFixed(1)),
+      count: reviews.length,
+    };
+  },
+
+  async saveBookReview(
+    userId: string,
+    bookId: string,
+    rating: number,
+    comment: string,
+    userName: string,
+    userAvatar?: string
+  ): Promise<BookReview> {
+    const existing = (await this.getBookReviews(bookId)).find((r) => r.user_id === userId);
+
+    const review: BookReview = {
+      id: existing?.id || 'rvw_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+      book_id: bookId,
+      user_id: userId,
+      user_name: userName,
+      user_avatar: userAvatar,
+      rating,
+      comment,
+      created_at: new Date().toISOString(),
+    };
+
+    const localReviews = getLocalStore<BookReview[]>('reviews', []);
+    const idx = localReviews.findIndex((r) => r.id === review.id);
+    if (idx >= 0) localReviews[idx] = review;
+    else localReviews.push(review);
+    setLocalStore('reviews', localReviews);
+
+    try {
+      await supabase.from('book_reviews').upsert([review], { onConflict: 'book_id,user_id' });
+    } catch {}
+
+    return review;
+  },
+
+  // PRIVATE READING GROUPS (CLUBES DE LEITURA)
+  async getReadingGroups(userId: string): Promise<ReadingGroup[]> {
+    let dbGroups: ReadingGroup[] = [];
+    try {
+      // Fetch group IDs user belongs to
+      const { data: memberRows } = await supabase
+        .from('group_members')
+        .select('group_id')
+        .eq('user_id', userId);
+
+      const groupIds = (memberRows || []).map((m) => m.group_id);
+
+      if (groupIds.length > 0) {
+        const { data } = await supabase
+          .from('reading_groups')
+          .select('*')
+          .in('id', groupIds)
+          .order('created_at', { ascending: false });
+        if (data) dbGroups = data;
+      }
+    } catch {}
+
+    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+    const localMembers = getLocalStore<GroupMember[]>('group_members', []).filter((m) => m.user_id === userId);
+    const localGroupIds = new Set(localMembers.map((m) => m.group_id));
+    const filteredLocal = localGroups.filter((g) => g.owner_id === userId || localGroupIds.has(g.id));
+
+    const groupMap = new Map<string, ReadingGroup>();
+    for (const g of filteredLocal) groupMap.set(g.id, g);
+    for (const g of dbGroups) groupMap.set(g.id, g);
+
+    const resultGroups = await Promise.all(
+      Array.from(groupMap.values()).map(async (g) => {
+        const members = await this.getGroupMembers(g.id);
+        const groupBooks = await this.getBooks(g.id);
+        return {
+          ...g,
+          members_count: members.length,
+          books_count: groupBooks.length,
+        };
+      })
+    );
+
+    return resultGroups;
+  },
+
+  async createReadingGroup(
+    name: string,
+    description: string,
+    owner: UserProfile
+  ): Promise<ReadingGroup> {
+    const inviteCode = 'CLUBE-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+    const groupId = 'grp_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
+
+    const newGroup: ReadingGroup = {
+      id: groupId,
+      name,
+      description,
+      owner_id: owner.id,
+      owner_name: owner.full_name,
+      invite_code: inviteCode,
+      is_private: true,
+      created_at: new Date().toISOString(),
+    };
+
+    const newMember: GroupMember = {
+      id: 'gmb_' + Date.now().toString(36),
+      group_id: groupId,
+      user_id: owner.id,
+      user_name: owner.full_name,
+      user_avatar: owner.avatar_url,
+      role: 'owner',
+      joined_at: new Date().toISOString(),
+    };
+
+    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+    setLocalStore('groups', [newGroup, ...localGroups]);
+
+    const localMembers = getLocalStore<GroupMember[]>('group_members', []);
+    setLocalStore('group_members', [newMember, ...localMembers]);
+
+    try {
+      await supabase.from('reading_groups').insert([newGroup]);
+      await supabase.from('group_members').insert([newMember]);
+    } catch {}
+
+    return newGroup;
+  },
+
+  async joinReadingGroup(inviteCode: string, user: UserProfile): Promise<ReadingGroup> {
+    const cleanCode = inviteCode.trim().toUpperCase();
+
+    // Check in Supabase DB
+    let group: ReadingGroup | null = null;
+    try {
+      const { data } = await supabase
+        .from('reading_groups')
+        .select('*')
+        .eq('invite_code', cleanCode)
+        .maybeSingle();
+      if (data) group = data;
+    } catch {}
+
+    if (!group) {
+      const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+      group = localGroups.find((g) => g.invite_code === cleanCode) || null;
+    }
+
+    if (!group) {
+      throw new Error('Código de convite inválido ou clube não encontrado.');
+    }
+
+    const member: GroupMember = {
+      id: 'gmb_' + Date.now().toString(36),
+      group_id: group.id,
+      user_id: user.id,
+      user_name: user.full_name,
+      user_avatar: user.avatar_url,
+      role: 'member',
+      joined_at: new Date().toISOString(),
+    };
+
+    const localMembers = getLocalStore<GroupMember[]>('group_members', []);
+    if (!localMembers.some((m) => m.group_id === group!.id && m.user_id === user.id)) {
+      setLocalStore('group_members', [member, ...localMembers]);
+    }
+
+    try {
+      await supabase.from('group_members').upsert([member], { onConflict: 'group_id,user_id' });
+    } catch {}
+
+    return group;
+  },
+
+  async getGroupMembers(groupId: string): Promise<GroupMember[]> {
+    let dbMembers: GroupMember[] = [];
+    try {
+      const { data } = await supabase
+        .from('group_members')
+        .select('*')
+        .eq('group_id', groupId);
+      if (data) dbMembers = data;
+    } catch {}
+
+    const localMembers = getLocalStore<GroupMember[]>('group_members', []).filter((m) => m.group_id === groupId);
+
+    const memberMap = new Map<string, GroupMember>();
+    for (const m of localMembers) memberMap.set(m.user_id, m);
+    for (const m of dbMembers) memberMap.set(m.user_id, m);
+
+    return Array.from(memberMap.values());
+  },
+
+  async getGroupDiscussions(groupId: string): Promise<GroupDiscussion[]> {
+    let dbDiscussions: GroupDiscussion[] = [];
+    try {
+      const { data } = await supabase
+        .from('group_discussions')
+        .select('*')
+        .eq('group_id', groupId)
+        .order('created_at', { ascending: false });
+      if (data) dbDiscussions = data;
+    } catch {}
+
+    const localDiscussions = getLocalStore<GroupDiscussion[]>('discussions', []).filter((d) => d.group_id === groupId);
+
+    const discussionMap = new Map<string, GroupDiscussion>();
+    for (const d of localDiscussions) discussionMap.set(d.id, d);
+    for (const d of dbDiscussions) discussionMap.set(d.id, d);
+
+    return Array.from(discussionMap.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  },
+
+  async addGroupDiscussion(
+    groupId: string,
+    user: UserProfile,
+    content: string,
+    bookId?: string,
+    bookTitle?: string
+  ): Promise<GroupDiscussion> {
+    const discussion: GroupDiscussion = {
+      id: 'dsc_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+      group_id: groupId,
+      book_id: bookId,
+      book_title: bookTitle,
+      user_id: user.id,
+      user_name: user.full_name,
+      user_avatar: user.avatar_url,
+      content,
+      created_at: new Date().toISOString(),
+    };
+
+    const localDiscussions = getLocalStore<GroupDiscussion[]>('discussions', []);
+    setLocalStore('discussions', [discussion, ...localDiscussions]);
+
+    try {
+      await supabase.from('group_discussions').insert([discussion]);
+    } catch {}
+
+    return discussion;
   },
 
   // READING PROGRESS & LOGS
@@ -510,7 +796,7 @@ export const apiService = {
     } catch {}
   },
 
-  // HIGHLIGHTS (DESTAQUES DE LEITURA)
+  // HIGHLIGHTS
   async getHighlights(bookId: string, userId: string): Promise<BookHighlight[]> {
     let dbHL: BookHighlight[] = [];
     try {
@@ -570,7 +856,7 @@ export const apiService = {
     } catch {}
   },
 
-  // NOTES (NOTAS DE LEITURA)
+  // NOTES
   async getNotes(bookId: string, userId: string): Promise<BookNote[]> {
     let dbNotes: BookNote[] = [];
     try {
@@ -628,7 +914,7 @@ export const apiService = {
     } catch {}
   },
 
-  // READING STREAKS (TRILHA DE HÁBITOS 🔥)
+  // STREAKS
   async calculateReadingStreak(userId: string): Promise<ReadingStreak> {
     const localLogs = getLocalStore<ReadingLog[]>('logs', []).filter((l) => l.user_id === userId);
     let dbLogs: ReadingLog[] = [];
@@ -655,7 +941,6 @@ export const apiService = {
     let currentStreak = 0;
     let checkDate = new Date();
 
-    // Check if user read today or yesterday to start streak count
     if (!datesSet.has(todayStr) && !datesSet.has(yesterdayStr)) {
       currentStreak = 0;
     } else {
@@ -674,7 +959,6 @@ export const apiService = {
       }
     }
 
-    // Longest streak calculation
     let longestStreak = currentStreak;
     let tempStreak = 0;
     const allAscending = Array.from(datesSet).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
@@ -703,7 +987,7 @@ export const apiService = {
     };
   },
 
-  // READING GOALS (METAS DE LEITURA)
+  // READING GOALS
   async getReadingGoals(userId: string): Promise<ReadingGoal[]> {
     let dbGoals: ReadingGoal[] = [];
     try {
@@ -836,7 +1120,7 @@ export const apiService = {
     return { current: currentVal, percentage, isCompleted };
   },
 
-  // DASHBOARD STATS CALCULATOR WITH STREAKS
+  // DASHBOARD STATS
   async getDashboardStats(userId: string): Promise<DashboardStats> {
     const books = await this.getBooks();
     const localProgresses = getLocalStore<ReadingProgress[]>('progress', []);
