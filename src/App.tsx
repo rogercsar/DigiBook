@@ -22,6 +22,12 @@ export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Detect if user opened a password reset recovery link
+  const isRecoveryMode =
+    window.location.hash.includes('type=recovery') ||
+    window.location.search.includes('type=recovery') ||
+    window.location.href.includes('type=recovery');
+
   useEffect(() => {
     async function checkAuth() {
       try {
@@ -66,7 +72,7 @@ export default function App() {
         <Route
           path="/read/:id"
           element={
-            user ? (
+            user && !isRecoveryMode ? (
               <Reader user={user} />
             ) : (
               <Navigate to="/login" replace />
@@ -78,7 +84,7 @@ export default function App() {
         <Route
           path="/groups/:groupId/read/:bookId"
           element={
-            user ? (
+            user && !isRecoveryMode ? (
               <GroupReader user={user} />
             ) : (
               <Navigate to="/login" replace />
@@ -90,7 +96,7 @@ export default function App() {
         <Route
           path="*"
           element={
-            user ? (
+            user && !isRecoveryMode ? (
               <div className="min-h-screen bg-[#0b0d12] flex flex-col pb-16 md:pb-0 relative">
                 <Navbar user={user} onLogout={handleLogout} />
                 

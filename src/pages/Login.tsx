@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Lock, Mail, User, ArrowRight, KeyRound, CheckCircle2, ArrowLeft } from 'lucide-react';
-import { apiService } from '../lib/supabase';
+import { apiService, supabase } from '../lib/supabase';
 import type { UserProfile } from '../types';
 
 interface LoginProps {
@@ -23,11 +23,31 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Check if user came from password recovery link in email (#type=recovery or access_token)
-    const hash = window.location.hash;
-    if (hash.includes('type=recovery') || hash.includes('access_token')) {
+    // 1. Check URL parameters / hash for recovery indicator
+    const hash = window.location.hash || '';
+    const search = window.location.search || '';
+    const fullUrl = window.location.href || '';
+
+    if (
+      hash.includes('type=recovery') ||
+      search.includes('type=recovery') ||
+      fullUrl.includes('type=recovery')
+    ) {
       setAuthMode('reset_password');
     }
+
+    // 2. Listen to Supabase Auth state change for PASSWORD_RECOVERY event
+    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setAuthMode('reset_password');
+        setErrorMsg('');
+        setSuccessMsg('');
+      }
+    });
+
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
   }, []);
 
   const handleTabChange = (mode: 'login' | 'register') => {
@@ -56,11 +76,25 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         setSuccessMsg('E-mail de redefinição enviado com sucesso! Verifique sua caixa de entrada e pasta de spam.');
       } else if (authMode === 'reset_password') {
         await apiService.updatePassword(newPassword);
-        setSuccessMsg('Sua senha foi redefinida com sucesso! Você já pode acessar a plataforma.');
-        setTimeout(() => {
-          setAuthMode('login');
-          setSuccessMsg('');
-        }, 3000);
+        setSuccessMsg('Sua senha foi redefinida com sucesso! Redirecionando...');
+
+        // Clear hash params from URL
+        if (window.location.hash || window.location.search) {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
+
+        const currentUser = await apiService.getCurrentUser();
+        if (currentUser) {
+          onLoginSuccess(currentUser);
+          setTimeout(() => {
+            navigate('/dashboard');
+          }, 1500);
+        } else {
+          setTimeout(() => {
+            setAuthMode('login');
+            setSuccessMsg('');
+          }, 2000);
+        }
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Ocorreu um erro na autenticação. Verifique os dados fornecidos.');
