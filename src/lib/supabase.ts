@@ -61,6 +61,31 @@ function toDbBook(book: Partial<Book>) {
   return dbObj;
 }
 
+function toDbReadingGroup(group: Partial<ReadingGroup>) {
+  const dbObj: Record<string, any> = {};
+  if (group.id !== undefined) dbObj.id = group.id;
+  if (group.name !== undefined) dbObj.name = group.name;
+  if (group.description !== undefined) dbObj.description = group.description;
+  if (group.owner_id !== undefined) dbObj.owner_id = group.owner_id;
+  if (group.invite_code !== undefined) dbObj.invite_code = group.invite_code;
+  if (group.is_private !== undefined) dbObj.is_private = group.is_private;
+  if (group.cover_url !== undefined) dbObj.cover_url = group.cover_url;
+  if (group.created_at !== undefined) dbObj.created_at = group.created_at;
+  return dbObj;
+}
+
+function toDbGroupMember(member: Partial<GroupMember>) {
+  const dbObj: Record<string, any> = {};
+  if (member.id !== undefined) dbObj.id = member.id;
+  if (member.group_id !== undefined) dbObj.group_id = member.group_id;
+  if (member.user_id !== undefined) dbObj.user_id = member.user_id;
+  if (member.user_name !== undefined) dbObj.user_name = member.user_name;
+  if (member.user_avatar !== undefined) dbObj.user_avatar = member.user_avatar;
+  if (member.role !== undefined) dbObj.role = member.role;
+  if (member.joined_at !== undefined) dbObj.joined_at = member.joined_at;
+  return dbObj;
+}
+
 const DEFAULT_CATEGORIES = [
   'Ficção',
   'Tecnologia',
@@ -341,6 +366,25 @@ export async function saveBookReview(
   return review;
 }
 
+// LINK PUBLIC BOOK TO PRIVATE READING GROUP
+export async function linkBookToGroup(groupId: string, bookId: string): Promise<void> {
+  const linkObj = {
+    id: 'gbk_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+    group_id: groupId,
+    book_id: bookId,
+    added_at: new Date().toISOString(),
+  };
+
+  const localGroupBooks = getLocalStore<any[]>('group_books', []);
+  if (!localGroupBooks.some((gb) => gb.group_id === groupId && gb.book_id === bookId)) {
+    setLocalStore('group_books', [linkObj, ...localGroupBooks]);
+  }
+
+  try {
+    await supabase.from('group_books').upsert([linkObj], { onConflict: 'group_id,book_id' });
+  } catch {}
+}
+
 // BOOKS
 export async function getBooks(groupId?: string): Promise<Book[]> {
   let supabaseBooks: Book[] = [];
@@ -387,6 +431,48 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
     if (!bookMap.has(b.id) && (!b.file_url || !seenUrls.has(b.file_url))) {
       bookMap.set(b.id, b);
       if (b.file_url) seenUrls.add(b.file_url);
+    }
+  }
+
+  // IF GROUP ID IS PROVIDED, ALSO FETCH PUBLIC BOOKS LINKED VIA GROUP_BOOKS MAP
+  if (groupId) {
+    let linkedBookIds: string[] = [];
+    try {
+      const { data: groupBooksData } = await supabase
+        .from('group_books')
+        .select('book_id')
+        .eq('group_id', groupId);
+      if (groupBooksData) {
+        linkedBookIds = groupBooksData.map((gb) => gb.book_id);
+      }
+    } catch {}
+
+    const localGroupBooks = getLocalStore<any[]>('group_books', []).filter((gb) => gb.group_id === groupId);
+    for (const lgb of localGroupBooks) {
+      if (!linkedBookIds.includes(lgb.book_id)) linkedBookIds.push(lgb.book_id);
+    }
+
+    if (linkedBookIds.length > 0) {
+      try {
+        const { data: linkedData } = await supabase
+          .from('books')
+          .select('*')
+          .in('id', linkedBookIds);
+        if (linkedData) {
+          for (const b of linkedData) {
+            if (!bookMap.has(b.id)) {
+              bookMap.set(b.id, b);
+            }
+          }
+        }
+      } catch {}
+
+      const allLocal = getLocalStore<Book[]>('books', []);
+      for (const b of allLocal) {
+        if (linkedBookIds.includes(b.id) && !bookMap.has(b.id)) {
+          bookMap.set(b.id, b);
+        }
+      }
     }
   }
 
@@ -503,6 +589,7 @@ export async function deleteBook(id: string): Promise<void> {
   setLocalStore('books', localBooks.filter((b) => b.id !== id));
 
   try {
+    await supabase.from('group_books').delete().eq('book_id', id);
     await supabase.from('book_reviews').delete().eq('book_id', id);
     await supabase.from('book_highlights').delete().eq('book_id', id);
     await supabase.from('book_notes').delete().eq('book_id', id);
@@ -615,9 +702,14 @@ export async function createReadingGroup(
   setLocalStore('group_members', [newMember, ...localMembers]);
 
   try {
-    await supabase.from('reading_groups').insert([newGroup]);
-    await supabase.from('group_members').insert([newMember]);
-  } catch {}
+    const dbGroupPayload = toDbReadingGroup(newGroup);
+    const dbMemberPayload = toDbGroupMember(newMember);
+
+    await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
+    await supabase.from('group_members').upsert([dbMemberPayload], { onConflict: 'group_id,user_id' });
+  } catch (err) {
+    console.warn('Erro ao inserir grupo no DB:', err);
+  }
 
   return newGroup;
 }
@@ -660,7 +752,8 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
   }
 
   try {
-    await supabase.from('group_members').upsert([member], { onConflict: 'group_id,user_id' });
+    const dbMemberPayload = toDbGroupMember(member);
+    await supabase.from('group_members').upsert([dbMemberPayload], { onConflict: 'group_id,user_id' });
   } catch {}
 
   return group;
@@ -1228,6 +1321,7 @@ export const apiService = {
   getBookReviews,
   getBookRatingSummary,
   saveBookReview,
+  linkBookToGroup,
   getReadingGroups,
   createReadingGroup,
   joinReadingGroup,

@@ -5,6 +5,7 @@
 
 -- 1. DROP EXISTING TABLES & POLICIES WITH CASCADE
 DROP TABLE IF EXISTS public.group_discussions CASCADE;
+DROP TABLE IF EXISTS public.group_books CASCADE;
 DROP TABLE IF EXISTS public.group_members CASCADE;
 DROP TABLE IF EXISTS public.reading_groups CASCADE;
 DROP TABLE IF EXISTS public.book_reviews CASCADE;
@@ -67,7 +68,16 @@ CREATE TABLE public.books (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 6. BOOK REVIEWS TABLE (AVALIAÇÃO E COMENTÁRIOS)
+-- 6. GROUP BOOKS MAP (LIVROS DA BIBLIOTECA VINCULADOS AO CLUBE)
+CREATE TABLE public.group_books (
+  id TEXT PRIMARY KEY,
+  group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
+  book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
+  added_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  UNIQUE(group_id, book_id)
+);
+
+-- 7. BOOK REVIEWS TABLE (AVALIAÇÃO E COMENTÁRIOS)
 CREATE TABLE public.book_reviews (
   id TEXT PRIMARY KEY,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
@@ -80,7 +90,7 @@ CREATE TABLE public.book_reviews (
   UNIQUE(book_id, user_id)
 );
 
--- 7. GROUP DISCUSSIONS TABLE (MURAL DO CLUBE)
+-- 8. GROUP DISCUSSIONS TABLE (MURAL DO CLUBE)
 CREATE TABLE public.group_discussions (
   id TEXT PRIMARY KEY,
   group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
@@ -92,7 +102,7 @@ CREATE TABLE public.group_discussions (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 8. READING PROGRESS TABLE
+-- 9. READING PROGRESS TABLE
 CREATE TABLE public.reading_progress (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -104,7 +114,7 @@ CREATE TABLE public.reading_progress (
   UNIQUE(user_id, book_id)
 );
 
--- 9. READING LOGS TABLE
+-- 10. READING LOGS TABLE
 CREATE TABLE public.reading_logs (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -115,7 +125,7 @@ CREATE TABLE public.reading_logs (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 10. BOOK CHUNKS TABLE FOR AI SEARCH
+-- 11. BOOK CHUNKS TABLE FOR AI SEARCH
 CREATE TABLE public.book_chunks (
   id TEXT PRIMARY KEY,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
@@ -123,7 +133,7 @@ CREATE TABLE public.book_chunks (
   content TEXT NOT NULL
 );
 
--- 11. READING GOALS TABLE
+-- 12. READING GOALS TABLE
 CREATE TABLE public.reading_goals (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -137,7 +147,7 @@ CREATE TABLE public.reading_goals (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 12. BOOK HIGHLIGHTS TABLE
+-- 13. BOOK HIGHLIGHTS TABLE
 CREATE TABLE public.book_highlights (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -148,7 +158,7 @@ CREATE TABLE public.book_highlights (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 13. BOOK NOTES TABLE
+-- 14. BOOK NOTES TABLE
 CREATE TABLE public.book_notes (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -158,10 +168,11 @@ CREATE TABLE public.book_notes (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 14. ENABLE ROW LEVEL SECURITY & POLICIES
+-- 15. ENABLE ROW LEVEL SECURITY & POLICIES
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reading_groups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.group_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_books ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.books ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.book_reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.group_discussions ENABLE ROW LEVEL SECURITY;
@@ -185,6 +196,10 @@ CREATE POLICY "Groups deletable" ON public.reading_groups FOR DELETE USING (true
 CREATE POLICY "Group members viewable" ON public.group_members FOR SELECT USING (true);
 CREATE POLICY "Group members insertable" ON public.group_members FOR INSERT WITH CHECK (true);
 CREATE POLICY "Group members deletable" ON public.group_members FOR DELETE USING (true);
+
+CREATE POLICY "Group books viewable" ON public.group_books FOR SELECT USING (true);
+CREATE POLICY "Group books insertable" ON public.group_books FOR INSERT WITH CHECK (true);
+CREATE POLICY "Group books deletable" ON public.group_books FOR DELETE USING (true);
 
 CREATE POLICY "Books viewable by everyone" ON public.books FOR SELECT USING (true);
 CREATE POLICY "Books insertable by everyone" ON public.books FOR INSERT WITH CHECK (true);

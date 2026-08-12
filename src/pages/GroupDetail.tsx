@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
-  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X 
+  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2 
 } from 'lucide-react';
 import type { Book, GroupDiscussion, GroupMember, ReadingGroup, UserProfile } from '../types';
 import { apiService } from '../lib/supabase';
@@ -19,6 +19,7 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   const [group, setGroup] = useState<ReadingGroup | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [groupBooks, setGroupBooks] = useState<Book[]>([]);
+  const [publicBooks, setPublicBooks] = useState<Book[]>([]);
   const [discussions, setDiscussions] = useState<GroupDiscussion[]>([]);
 
   const [activeTab, setActiveTab] = useState<'books' | 'wall' | 'members'>('books');
@@ -29,8 +30,11 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   const [selectedBookForDiscussion, setSelectedBookForDiscussion] = useState<string>('');
   const [isPostingDiscussion, setIsPostingDiscussion] = useState(false);
 
-  // Group Book Upload Modal State
+  // Add Book Modal State
   const [showAddBookModal, setShowAddBookModal] = useState(false);
+  const [addBookMode, setAddBookMode] = useState<'select_public' | 'upload_new'>('select_public');
+
+  // Exclusive Upload Form State
   const [bookFile, setBookFile] = useState<File | null>(null);
   const [bookTitle, setBookTitle] = useState('');
   const [bookAuthor, setBookAuthor] = useState('');
@@ -56,14 +60,16 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
 
         setGroup(found);
 
-        const [mList, bList, dList] = await Promise.all([
+        const [mList, bList, allPublic, dList] = await Promise.all([
           apiService.getGroupMembers(id),
           apiService.getBooks(id),
+          apiService.getBooks(),
           apiService.getGroupDiscussions(id),
         ]);
 
         setMembers(mList);
         setGroupBooks(bList);
+        setPublicBooks(allPublic);
         setDiscussions(dList);
       } catch (err) {
         console.error('Error loading group detail:', err);
@@ -73,6 +79,12 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
     }
     loadGroupData();
   }, [id, user, navigate]);
+
+  const refreshGroupBooks = async () => {
+    if (!group) return;
+    const updatedBooks = await apiService.getBooks(group.id);
+    setGroupBooks(updatedBooks);
+  };
 
   const copyInviteCode = () => {
     if (!group) return;
@@ -105,6 +117,17 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
       console.error('Error posting discussion:', err);
     } finally {
       setIsPostingDiscussion(false);
+    }
+  };
+
+  // Link Public Book to Group
+  const handleLinkPublicBook = async (bookId: string) => {
+    if (!group) return;
+    try {
+      await apiService.linkBookToGroup(group.id, bookId);
+      await refreshGroupBooks();
+    } catch (err) {
+      console.error('Error linking public book:', err);
     }
   };
 
@@ -158,8 +181,7 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
       setBookAuthor('');
       setBookSummary('');
 
-      const updatedBooks = await apiService.getBooks(group.id);
-      setGroupBooks(updatedBooks);
+      await refreshGroupBooks();
     } catch (err) {
       console.error('Error uploading group book:', err);
     } finally {
@@ -172,6 +194,8 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   }
 
   if (!group) return null;
+
+  const groupBookIds = new Set(groupBooks.map((b) => b.id));
 
   return (
     <div className="max-w-6xl mx-auto flex flex-col gap-8 pb-12">
@@ -238,7 +262,7 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
           }`}
         >
           <BookOpen className="w-4 h-4" />
-          <span>Livros Exclusivos ({groupBooks.length})</span>
+          <span>Livros do Clube ({groupBooks.length})</span>
         </button>
 
         <button
@@ -262,11 +286,11 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
         </button>
       </div>
 
-      {/* TAB 1: EXCLUSIVE GROUP BOOKS */}
+      {/* TAB 1: GROUP BOOKS */}
       {activeTab === 'books' && (
         <div className="flex flex-col gap-6">
           <div className="flex items-center justify-between">
-            <h2 className="font-serif-title text-xl font-bold text-white">Acervo Restrito do Clube</h2>
+            <h2 className="font-serif-title text-xl font-bold text-white">Acervo do Clube</h2>
             <button
               onClick={() => setShowAddBookModal(true)}
               className="px-4 py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-lg"
@@ -279,13 +303,13 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
           {groupBooks.length === 0 ? (
             <div className="glass-panel p-12 rounded-3xl bg-[#131722] border border-white/10 text-center flex flex-col items-center gap-3">
               <BookOpen className="w-10 h-10 text-amber-400" />
-              <h3 className="font-serif-title text-base font-bold text-white">Nenhum livro cadastrado neste clube</h3>
+              <h3 className="font-serif-title text-base font-bold text-white">Nenhum livro vinculado a este clube ainda</h3>
               <p className="text-xs text-gray-400 font-light max-w-sm">
-                Adicione arquivos em PDF exclusivos para os membros deste clube lerem em conjunto.
+                Selecione livros existentes da biblioteca pública ou faça o upload de um PDF exclusivo para os membros do clube.
               </p>
               <button
                 onClick={() => setShowAddBookModal(true)}
-                className="px-4 py-2 bg-amber-500 text-black font-bold text-xs rounded-xl mt-2"
+                className="px-4 py-2 bg-amber-500 text-black font-bold text-xs rounded-xl mt-2 cursor-pointer"
               >
                 Adicionar Primeiro Livro
               </button>
@@ -295,7 +319,7 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
               {groupBooks.map((b) => (
                 <div
                   key={b.id}
-                  className="glass-panel bg-[#131722] border border-white/10 rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-amber-500/40 transition-all"
+                  className="glass-panel bg-[#131722] border border-white/10 rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-amber-500/40 transition-all shadow-lg"
                 >
                   <div className="flex items-start gap-4">
                     <img
@@ -313,10 +337,10 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
 
                   <Link
                     to={`/read/${b.id}`}
-                    className="w-full py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer"
+                    className="w-full py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-md"
                   >
                     <BookOpen className="w-4 h-4" />
-                    <span>Ler Obra Exclusiva</span>
+                    <span>Ler Obra</span>
                   </Link>
                 </div>
               ))}
@@ -341,7 +365,7 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
               <select
                 value={selectedBookForDiscussion}
                 onChange={(e) => setSelectedBookForDiscussion(e.target.value)}
-                className="bg-[#0c0e14] border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-300 focus:outline-none max-w-xs font-medium"
+                className="bg-[#0c0e14] border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-300 focus:outline-none max-w-xs font-medium cursor-pointer"
               >
                 <option value="">Debate Geral (Sem livro específico)</option>
                 {groupBooks.map((b) => (
@@ -451,15 +475,15 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
         </div>
       )}
 
-      {/* ADD EXCLUSIVE BOOK MODAL */}
+      {/* ADD BOOK MODAL WITH DUAL TABS (SELECT PUBLIC vs UPLOAD EXCLUSIVE) */}
       {showAddBookModal && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-lg glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl">
+          <div className="w-full max-w-xl glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
             
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-amber-400" />
-                <h3 className="font-serif-title text-lg font-bold text-white">Adicionar Livro Exclusivo ao Clube</h3>
+                <h3 className="font-serif-title text-lg font-bold text-white">Adicionar Livro ao Clube</h3>
               </div>
               <button
                 onClick={() => setShowAddBookModal(false)}
@@ -469,61 +493,152 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
               </button>
             </div>
 
-            <form onSubmit={handleUploadGroupBook} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-gray-300">Arquivo PDF do Livro *</label>
-                <input
-                  type="file"
-                  accept="application/pdf"
-                  required
-                  onChange={(e) => e.target.files?.[0] && handleGroupBookSelect(e.target.files[0])}
-                  className="text-xs text-gray-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-amber-500 file:text-black hover:file:bg-amber-400 cursor-pointer"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-gray-300">Título *</label>
-                  <input
-                    type="text"
-                    required
-                    value={bookTitle}
-                    onChange={(e) => setBookTitle(e.target.value)}
-                    className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-gray-300">Autor *</label>
-                  <input
-                    type="text"
-                    required
-                    value={bookAuthor}
-                    onChange={(e) => setBookAuthor(e.target.value)}
-                    className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-gray-300">Resumo Gerado pela IA</label>
-                <textarea
-                  rows={4}
-                  value={bookSummary}
-                  onChange={(e) => setBookSummary(e.target.value)}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white leading-relaxed focus:outline-none font-serif"
-                />
-              </div>
-
+            {/* DUAL MODE TABS */}
+            <div className="flex bg-black/40 p-1 rounded-xl border border-white/10">
               <button
-                type="submit"
-                disabled={!bookFile || isUploadingBook || isParsingBook}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer mt-2 disabled:opacity-50"
+                onClick={() => setAddBookMode('select_public')}
+                className={`flex-1 py-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  addBookMode === 'select_public'
+                    ? 'bg-amber-500 text-black shadow-md'
+                    : 'text-gray-400 hover:text-white'
+                }`}
               >
-                <Upload className="w-4 h-4 text-black" />
-                <span>{isUploadingBook ? 'Enviando Livro Exclusivo...' : 'Salvar no Acervo do Clube'}</span>
+                <Globe className="w-4 h-4" />
+                <span>Biblioteca Pública</span>
               </button>
-            </form>
+              <button
+                onClick={() => setAddBookMode('upload_new')}
+                className={`flex-1 py-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  addBookMode === 'upload_new'
+                    ? 'bg-amber-500 text-black shadow-md'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                <Upload className="w-4 h-4" />
+                <span>Upload PDF Exclusivo</span>
+              </button>
+            </div>
+
+            {/* TAB MODE 1: SELECT FROM PUBLIC LIBRARY */}
+            {addBookMode === 'select_public' && (
+              <div className="flex flex-col gap-4">
+                <p className="text-xs text-gray-400 font-light">
+                  Selecione livros disponíveis na biblioteca pública para disponibilizar aos membros deste clube:
+                </p>
+
+                {publicBooks.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-gray-400 italic">
+                    Nenhum livro público encontrado na plataforma.
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3 max-h-80 overflow-y-auto custom-scrollbar pr-1">
+                    {publicBooks.map((pb) => {
+                      const isLinked = groupBookIds.has(pb.id);
+                      return (
+                        <div
+                          key={pb.id}
+                          className="p-3.5 rounded-2xl bg-black/30 border border-white/10 flex items-center justify-between gap-4"
+                        >
+                          <div className="flex items-center gap-3 truncate">
+                            <img
+                              src={pb.cover_url || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80'}
+                              alt={pb.title}
+                              className="w-10 h-14 object-cover rounded-lg border border-white/10 shrink-0"
+                            />
+                            <div className="flex flex-col truncate">
+                              <span className="text-xs font-bold text-white truncate">{pb.title}</span>
+                              <span className="text-[11px] text-gray-400 font-light truncate">{pb.author}</span>
+                              <span className="text-[10px] text-amber-400/80 font-mono">{pb.category}</span>
+                            </div>
+                          </div>
+
+                          <button
+                            onClick={() => handleLinkPublicBook(pb.id)}
+                            disabled={isLinked}
+                            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
+                              isLinked
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-default'
+                                : 'bg-amber-500 text-black hover:bg-amber-400 shadow-md'
+                            }`}
+                          >
+                            {isLinked ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>Vinculado</span>
+                              </>
+                            ) : (
+                              <>
+                                <Link2 className="w-3.5 h-3.5" />
+                                <span>Vincular ao Clube</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB MODE 2: UPLOAD BRAND NEW EXCLUSIVE PDF */}
+            {addBookMode === 'upload_new' && (
+              <form onSubmit={handleUploadGroupBook} className="flex flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-gray-300">Arquivo PDF do Livro *</label>
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    required
+                    onChange={(e) => e.target.files?.[0] && handleGroupBookSelect(e.target.files[0])}
+                    className="text-xs text-gray-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-amber-500 file:text-black hover:file:bg-amber-400 cursor-pointer"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-gray-300">Título *</label>
+                    <input
+                      type="text"
+                      required
+                      value={bookTitle}
+                      onChange={(e) => setBookTitle(e.target.value)}
+                      className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-gray-300">Autor *</label>
+                    <input
+                      type="text"
+                      required
+                      value={bookAuthor}
+                      onChange={(e) => setBookAuthor(e.target.value)}
+                      className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-gray-300">Resumo Gerado pela IA</label>
+                  <textarea
+                    rows={3}
+                    value={bookSummary}
+                    onChange={(e) => setBookSummary(e.target.value)}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white leading-relaxed focus:outline-none font-serif"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={!bookFile || isUploadingBook || isParsingBook}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer mt-2 disabled:opacity-50 shadow-lg"
+                >
+                  <Upload className="w-4 h-4 text-black" />
+                  <span>{isUploadingBook ? 'Enviando Livro Exclusivo...' : 'Salvar no Acervo do Clube'}</span>
+                </button>
+              </form>
+            )}
 
           </div>
         </div>
