@@ -23,23 +23,26 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    // 1. Check URL parameters / hash for recovery indicator
     const hash = window.location.hash || '';
     const search = window.location.search || '';
     const fullUrl = window.location.href || '';
+    const isStoredRecovery = sessionStorage.getItem('dibook_recovery_mode') === 'true';
 
     if (
       hash.includes('type=recovery') ||
       search.includes('type=recovery') ||
-      fullUrl.includes('type=recovery')
+      fullUrl.includes('type=recovery') ||
+      (hash.includes('access_token') && (hash.includes('type=recovery') || isStoredRecovery)) ||
+      isStoredRecovery
     ) {
       setAuthMode('reset_password');
+      sessionStorage.setItem('dibook_recovery_mode', 'true');
     }
 
-    // 2. Listen to Supabase Auth state change for PASSWORD_RECOVERY event
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') {
         setAuthMode('reset_password');
+        sessionStorage.setItem('dibook_recovery_mode', 'true');
         setErrorMsg('');
         setSuccessMsg('');
       }
@@ -76,9 +79,9 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         setSuccessMsg('E-mail de redefinição enviado com sucesso! Verifique sua caixa de entrada e pasta de spam.');
       } else if (authMode === 'reset_password') {
         await apiService.updatePassword(newPassword);
+        sessionStorage.removeItem('dibook_recovery_mode');
         setSuccessMsg('Sua senha foi redefinida com sucesso! Redirecionando...');
 
-        // Clear hash params from URL
         if (window.location.hash || window.location.search) {
           window.history.replaceState(null, '', window.location.pathname);
         }
