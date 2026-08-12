@@ -132,6 +132,11 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
           setNotes(nt);
         } catch {}
 
+        if (!fetchedBook.file_url) {
+          setRenderError('Endereço do PDF não encontrado.');
+          return;
+        }
+
         // Load PDF Document
         let loadingTask;
         if (fetchedBook.file_url.startsWith('data:')) {
@@ -141,7 +146,7 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
           for (let i = 0; i < raw.length; i++) array[i] = raw.charCodeAt(i);
           loadingTask = pdfjsLib.getDocument({ data: array.buffer });
         } else {
-          loadingTask = (pdfjsLib as any).getDocument(fetchedBook.file_url);
+          loadingTask = pdfjsLib.getDocument({ url: fetchedBook.file_url } as any);
         }
 
         const doc = await loadingTask.promise;

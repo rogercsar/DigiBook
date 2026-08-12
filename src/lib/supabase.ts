@@ -979,13 +979,13 @@ export async function saveReadingProgress(
 export async function getHighlights(bookId: string, userId: string): Promise<BookHighlight[]> {
   let dbHL: BookHighlight[] = [];
   try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('book_highlights')
       .select('*')
       .eq('book_id', bookId)
       .eq('user_id', userId)
       .order('page_number', { ascending: true });
-    if (data) dbHL = data;
+    if (!error && data) dbHL = data;
   } catch {}
 
   const localHL = getLocalStore<BookHighlight[]>('highlights', []).filter(
@@ -1039,13 +1039,13 @@ export async function deleteHighlight(id: string): Promise<void> {
 export async function getNotes(bookId: string, userId: string): Promise<BookNote[]> {
   let dbNotes: BookNote[] = [];
   try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('book_notes')
       .select('*')
       .eq('book_id', bookId)
       .eq('user_id', userId)
       .order('page_number', { ascending: true });
-    if (data) dbNotes = data;
+    if (!error && data) dbNotes = data;
   } catch {}
 
   const localNotes = getLocalStore<BookNote[]>('notes', []).filter(
