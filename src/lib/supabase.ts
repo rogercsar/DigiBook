@@ -948,7 +948,7 @@ export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
 
       if (profiles && profiles.length > 0) {
         const profileMap = new Map(profiles.map((p) => [p.id, p]));
-        for (const [key, member] of memberMap.entries()) {
+        for (const member of memberMap.values()) {
           const profile = profileMap.get(member.user_id);
           if (profile) {
             if (profile.full_name && profile.full_name !== 'Leitor DiBook') {

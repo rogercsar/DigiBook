@@ -506,8 +506,6 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
     }
   };
 
-  const readersOnCurrentPage = activeCoReaders.filter((r) => r.current_page === currentPage);
-
   return (
     <div
       onMouseUp={handleMouseUpTextSelection}
