@@ -697,14 +697,6 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
           ) : (
             <div className="relative flex flex-col items-center shadow-2xl rounded-xl overflow-hidden border border-white/10 max-w-full my-auto transition-all group">
               
-              {/* PAGE PRESENCE COUNTER BADGE */}
-              {readersOnCurrentPage.length > 0 && (
-                <div className="absolute top-3 left-3 z-30 px-3 py-1.5 rounded-full bg-black/80 backdrop-blur-md border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center gap-2 shadow-xl animate-fadeIn">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  <span>👥 {readersOnCurrentPage.length + 1} leitores nesta página (Pág. {currentPage})</span>
-                </div>
-              )}
-
               <canvas ref={canvasRef} className="max-w-full h-auto block" />
 
               {/* SELECTABLE TEXT LAYER */}

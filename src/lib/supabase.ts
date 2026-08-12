@@ -933,6 +933,35 @@ export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
     }
   }
 
+  // 4. Enrich member names & avatars from profiles table to prevent outdated/dummy names
+  const userIds = Array.from(memberMap.values())
+    .map((m) => m.user_id)
+    .filter(Boolean);
+
+  if (userIds.length > 0) {
+    try {
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, full_name, avatar_url')
+        .in('id', userIds);
+
+      if (profiles && profiles.length > 0) {
+        const profileMap = new Map(profiles.map((p) => [p.id, p]));
+        for (const [key, member] of memberMap.entries()) {
+          const profile = profileMap.get(member.user_id);
+          if (profile) {
+            if (profile.full_name && profile.full_name !== 'Leitor DiBook') {
+              member.user_name = profile.full_name;
+            }
+            if (profile.avatar_url && !profile.avatar_url.includes('seed=User')) {
+              member.user_avatar = profile.avatar_url;
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
   return Array.from(memberMap.values());
 }
 
