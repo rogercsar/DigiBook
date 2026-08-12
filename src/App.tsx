@@ -26,7 +26,8 @@ export default function App() {
   const isRecoveryMode =
     window.location.hash.includes('type=recovery') ||
     window.location.search.includes('type=recovery') ||
-    window.location.href.includes('type=recovery');
+    window.location.href.includes('type=recovery') ||
+    (window.location.hash.includes('access_token') && window.location.hash.includes('type=recovery'));
 
   useEffect(() => {
     async function checkAuth() {
@@ -55,6 +56,15 @@ export default function App() {
           <span className="text-xs font-serif-title text-white font-bold">DiBook Plataforma</span>
         </div>
       </div>
+    );
+  }
+
+  // If recovery token arrives at root / or any route other than /login, auto-redirect to /login with hash preserved
+  if (isRecoveryMode && !window.location.pathname.startsWith('/login')) {
+    return (
+      <BrowserRouter>
+        <Navigate to={`/login${window.location.search}${window.location.hash}`} replace />
+      </BrowserRouter>
     );
   }
 

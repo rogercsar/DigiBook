@@ -320,8 +320,11 @@ export async function sendPasswordResetEmail(email: string): Promise<void> {
     throw new Error('Informe um endereço de e-mail válido.');
   }
 
+  const origin = window.location.origin || `${window.location.protocol}//${window.location.host}`;
+  const redirectUrl = `${origin}/login`;
+
   const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-    redirectTo: `${window.location.origin}/login`,
+    redirectTo: redirectUrl,
   });
 
   if (error) {
