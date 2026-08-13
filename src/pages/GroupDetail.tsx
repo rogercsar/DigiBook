@@ -1,16 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
-  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2, Edit3, Trash2, Save, AlertCircle, UserPlus, Image as ImageIcon 
+  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2, Edit3, Trash2, Save, AlertCircle, UserPlus, Image as ImageIcon, Calendar, Clock, Video, ExternalLink 
 } from 'lucide-react';
-import type { Book, GroupDiscussion, GroupMember, ReadingGroup, UserProfile } from '../types';
-import { apiService } from '../lib/supabase';
+import type { Book, GroupDiscussion, GroupMember, GroupMeetingSchedule, ReadingGroup, UserProfile } from '../types';
+import { apiService, parseMeetingSchedule, formatScheduleSummary } from '../lib/supabase';
 import { parsePDFFile } from '../lib/pdfUtils';
 import { generateAISummaryAndChapters } from '../lib/aiSearch';
 
 interface GroupDetailProps {
   user: UserProfile | null;
 }
+
+const WEEKDAYS = [
+  'Segunda-feira',
+  'Terça-feira',
+  'Quarta-feira',
+  'Quinta-feira',
+  'Sexta-feira',
+  'Sábado',
+  'Domingo',
+];
 
 export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   const { id } = useParams<{ id: string }>();
@@ -22,7 +32,7 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   const [publicBooks, setPublicBooks] = useState<Book[]>([]);
   const [discussions, setDiscussions] = useState<GroupDiscussion[]>([]);
 
-  const [activeTab, setActiveTab] = useState<'books' | 'wall' | 'members'>('books');
+  const [activeTab, setActiveTab] = useState<'books' | 'wall' | 'members' | 'agenda'>('books');
   const [isLoading, setIsLoading] = useState(true);
 
   // Edit / Delete Group States
@@ -31,10 +41,19 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   const [editGroupDesc, setEditGroupDesc] = useState('');
   const [editGroupImage, setEditGroupImage] = useState('');
   const [editGroupCover, setEditGroupCover] = useState('');
+
+  // Edit Schedule States
+  const [editFrequency, setEditFrequency] = useState<'weekly' | 'monthly' | 'specific_dates'>('weekly');
+  const [editDaysOfWeek, setEditDaysOfWeek] = useState<string[]>(['Segunda-feira']);
+  const [editMeetingTime, setEditMeetingTime] = useState('20:00');
+  const [editSpecificDates, setEditSpecificDates] = useState<string[]>([]);
+  const [editNewDateInput, setEditNewDateInput] = useState('');
+  const [editMeetingLink, setEditMeetingLink] = useState('');
+
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
-  const editImageInputRef = React.useRef<HTMLInputElement | null>(null);
-  const editCoverInputRef = React.useRef<HTMLInputElement | null>(null);
+  const editImageInputRef = useRef<HTMLInputElement | null>(null);
+  const editCoverInputRef = useRef<HTMLInputElement | null>(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
   // Add Member Modal State
@@ -71,29 +90,25 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
       if (!id || !user) return;
       setIsLoading(true);
       try {
-        const groupList = await apiService.getReadingGroups(user.id);
-        const found = groupList.find((g) => g.id === id);
+        const grp = await apiService.getReadingGroupById(id);
+        if (grp) {
+          setGroup(grp);
+          populateEditState(grp);
 
-        if (!found) {
+          const [mList, bList, dList, pubList] = await Promise.all([
+            apiService.getGroupMembers(id),
+            apiService.getBooks(id),
+            apiService.getGroupDiscussions(id),
+            apiService.getBooks(),
+          ]);
+
+          setMembers(mList);
+          setGroupBooks(bList);
+          setDiscussions(dList);
+          setPublicBooks(pubList.filter((b) => !b.group_id));
+        } else {
           navigate('/groups');
-          return;
         }
-
-        setGroup(found);
-        setEditGroupName(found.name);
-        setEditGroupDesc(found.description || '');
-
-        const [mList, bList, allPublic, dList] = await Promise.all([
-          apiService.getGroupMembers(id),
-          apiService.getBooks(id),
-          apiService.getBooks(),
-          apiService.getGroupDiscussions(id),
-        ]);
-
-        setMembers(mList);
-        setGroupBooks(bList);
-        setPublicBooks(allPublic);
-        setDiscussions(dList);
       } catch (err) {
         console.error('Error loading group detail:', err);
       } finally {
@@ -101,54 +116,62 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
       }
     }
     loadGroupData();
-  }, [id, user, navigate]);
+  }, [id, user]);
 
-  const refreshGroupBooks = async () => {
-    if (!group) return;
-    const updatedBooks = await apiService.getBooks(group.id);
-    setGroupBooks(updatedBooks);
-  };
+  const populateEditState = (grp: ReadingGroup) => {
+    setEditGroupName(grp.name);
+    setEditGroupDesc(grp.description || '');
+    setEditGroupImage(grp.image_url || '');
+    setEditGroupCover(grp.cover_url || '');
 
-  const refreshGroupMembers = async () => {
-    if (!group) return;
-    const updatedMembers = await apiService.getGroupMembers(group.id);
-    setMembers(updatedMembers);
-  };
-
-  const copyInviteCode = () => {
-    if (!group) return;
-    navigator.clipboard.writeText(group.invite_code);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2500);
-  };
-
-  // Add Member Directly
-  const handleAddMemberSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!group || !newMemberName.trim() || isAddingMember) return;
-
-    setIsAddingMember(true);
-    try {
-      await apiService.addMemberToGroup(group.id, newMemberName.trim());
-      setNewMemberName('');
-      setShowAddMemberModal(false);
-      await refreshGroupMembers();
-    } catch (err) {
-      console.error('Error adding member to group:', err);
-    } finally {
-      setIsAddingMember(false);
+    const schedule = parseMeetingSchedule(grp.meeting_schedule);
+    if (schedule) {
+      setEditFrequency(schedule.frequency || 'weekly');
+      setEditDaysOfWeek(schedule.days_of_week || ['Segunda-feira']);
+      setEditMeetingTime(schedule.meeting_time || '20:00');
+      setEditSpecificDates(schedule.specific_dates || []);
+      setEditMeetingLink(schedule.meeting_link || '');
+    } else {
+      setEditFrequency('weekly');
+      setEditDaysOfWeek(['Segunda-feira']);
+      setEditMeetingTime('20:00');
+      setEditSpecificDates([]);
+      setEditMeetingLink('');
     }
+  };
+
+  const isOwner = group && user ? group.owner_id === user.id : false;
+
+  // Toggle Weekday for Edit Schedule
+  const toggleEditWeekday = (day: string) => {
+    if (editDaysOfWeek.includes(day)) {
+      if (editDaysOfWeek.length > 1) {
+        setEditDaysOfWeek(editDaysOfWeek.filter((d) => d !== day));
+      }
+    } else {
+      setEditDaysOfWeek([...editDaysOfWeek, day]);
+    }
+  };
+
+  // Add Specific Date for Edit Schedule
+  const handleAddEditSpecificDate = () => {
+    if (!editNewDateInput) return;
+    if (!editSpecificDates.includes(editNewDateInput)) {
+      setEditSpecificDates([...editSpecificDates, editNewDateInput].sort());
+    }
+    setEditNewDateInput('');
   };
 
   const handleEditImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
     setIsUploadingImage(true);
     try {
-      const url = await apiService.uploadFileToStorage(file, 'groups');
-      setEditGroupImage(url);
+      const uploadedUrl = await apiService.uploadFileToStorage(file, 'groups');
+      setEditGroupImage(uploadedUrl);
     } catch (err) {
-      console.error('Erro ao subir imagem:', err);
+      console.error('Erro ao subir imagem do grupo:', err);
     } finally {
       setIsUploadingImage(false);
     }
@@ -157,21 +180,29 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   const handleEditCoverSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
     setIsUploadingCover(true);
     try {
-      const url = await apiService.uploadFileToStorage(file, 'groups');
-      setEditGroupCover(url);
+      const uploadedUrl = await apiService.uploadFileToStorage(file, 'groups');
+      setEditGroupCover(uploadedUrl);
     } catch (err) {
-      console.error('Erro ao subir capa:', err);
+      console.error('Erro ao subir capa do grupo:', err);
     } finally {
       setIsUploadingCover(false);
     }
   };
 
-  // Save Edit Group
   const handleSaveEditGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!group || !editGroupName.trim()) return;
+
+    const scheduleObj: GroupMeetingSchedule = {
+      frequency: editFrequency,
+      days_of_week: editFrequency === 'weekly' ? editDaysOfWeek : undefined,
+      meeting_time: editMeetingTime || undefined,
+      specific_dates: editFrequency === 'specific_dates' ? editSpecificDates : undefined,
+      meeting_link: editMeetingLink.trim() || undefined,
+    };
 
     try {
       const updated = await apiService.updateReadingGroup(group.id, {
@@ -179,7 +210,9 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
         description: editGroupDesc.trim(),
         image_url: editGroupImage || undefined,
         cover_url: editGroupCover || undefined,
+        meeting_schedule: scheduleObj,
       });
+
       setGroup(updated);
       setShowEditModal(false);
     } catch (err) {
@@ -187,7 +220,6 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
     }
   };
 
-  // Delete Group
   const handleDeleteGroup = async () => {
     if (!group) return;
     try {
@@ -198,26 +230,39 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
     }
   };
 
-  // Submit Discussion
+  const handleAddMemberByOwner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!group || !newMemberName.trim()) return;
+
+    setIsAddingMember(true);
+    try {
+      const added = await apiService.addMemberToGroupDirectly(group.id, newMemberName.trim());
+      setMembers([...members, added]);
+      setNewMemberName('');
+      setShowAddMemberModal(false);
+    } catch (err) {
+      console.error('Error adding member:', err);
+    } finally {
+      setIsAddingMember(false);
+    }
+  };
+
   const handlePostDiscussion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!group || !user || !newDiscussionText.trim() || isPostingDiscussion) return;
+    if (!group || !user || !newDiscussionText.trim()) return;
 
     setIsPostingDiscussion(true);
     try {
-      const selectedB = groupBooks.find((b) => b.id === selectedBookForDiscussion);
-      await apiService.addGroupDiscussion(
+      const newPost = await apiService.createGroupDiscussion(
         group.id,
         user,
         newDiscussionText.trim(),
-        selectedB?.id,
-        selectedB?.title
+        selectedBookForDiscussion || undefined
       );
 
+      setDiscussions([newPost, ...discussions]);
       setNewDiscussionText('');
       setSelectedBookForDiscussion('');
-      const updatedD = await apiService.getGroupDiscussions(group.id);
-      setDiscussions(updatedD);
     } catch (err) {
       console.error('Error posting discussion:', err);
     } finally {
@@ -225,83 +270,75 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
     }
   };
 
-  // Link Public Book to Group
   const handleLinkPublicBook = async (bookId: string) => {
     if (!group) return;
     try {
-      await apiService.linkBookToGroup(group.id, bookId);
-      await refreshGroupBooks();
+      await apiService.addBookToGroup(group.id, bookId);
+      const bList = await apiService.getBooks(group.id);
+      setGroupBooks(bList);
     } catch (err) {
       console.error('Error linking public book:', err);
     }
   };
 
-  // Remove Book from Group
-  const handleRemoveBookSubmit = async () => {
-    if (!group || !deletingBook || isRemovingBook) return;
-    setIsRemovingBook(true);
-    try {
-      await apiService.removeBookFromGroup(group.id, deletingBook.id);
-      setDeletingBook(null);
-      await refreshGroupBooks();
-    } catch (err) {
-      console.error('Error removing book from group:', err);
-    } finally {
-      setIsRemovingBook(false);
-    }
-  };
-
-  // Handle Book File Selection for Group
   const handleGroupBookSelect = async (file: File) => {
     setBookFile(file);
-    const cleanTitle = file.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' ');
-    setBookTitle(cleanTitle);
-
     setIsParsingBook(true);
+
     try {
+      const cleanTitle = file.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' ');
+      setBookTitle(cleanTitle);
+
       const parsed = await parsePDFFile(file);
       const fullText = parsed.chunks ? parsed.chunks.map((c) => c.content).join(' ') : parsed.rawText;
-      const aiRes = await generateAISummaryAndChapters(fullText, cleanTitle, bookAuthor || 'Autor');
-      setBookSummary(aiRes.summary);
+
+      try {
+        const aiRes = await generateAISummaryAndChapters(fullText, cleanTitle, user?.full_name || 'Autor');
+        setBookSummary(aiRes.summary);
+      } catch {
+        setBookSummary(parsed.extractedSummary);
+      }
     } catch (err) {
-      console.warn('Error parsing PDF for group:', err);
+      console.error('Error parsing group PDF:', err);
     } finally {
       setIsParsingBook(false);
     }
   };
 
-  // Submit Exclusive Group Book
   const handleUploadGroupBook = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!group || !user || !bookFile || isUploadingBook) return;
+    if (!group || !user || !bookFile) return;
 
     setIsUploadingBook(true);
     try {
       const pdfPublicUrl = await apiService.uploadPDFToStorage(bookFile);
 
-      await apiService.addBook({
+      const newBook = await apiService.addBook({
         user_id: user.id,
         group_id: group.id,
         title: bookTitle || bookFile.name.replace(/\.pdf$/i, ''),
-        author: bookAuthor || 'Autor Desconhecido',
+        author: bookAuthor || user.full_name || 'Autor Desconhecido',
         category: bookCategory,
-        description: bookSummary || 'Livro exclusivo do grupo.',
-        summary: bookSummary || 'Livro exclusivo do grupo.',
+        description: bookSummary || 'Livro exclusivo do clube.',
+        summary: bookSummary || 'Livro exclusivo do clube.',
         cover_url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80',
         file_url: pdfPublicUrl,
-        pages_count: 100,
+        pages_count: 150,
         estimated_read_time_min: 60,
         file_size_bytes: bookFile.size,
         is_public: false,
       });
 
-      setShowAddBookModal(false);
+      await apiService.addBookToGroup(group.id, newBook.id);
+
+      const bList = await apiService.getBooks(group.id);
+      setGroupBooks(bList);
+
       setBookFile(null);
       setBookTitle('');
       setBookAuthor('');
       setBookSummary('');
-
-      await refreshGroupBooks();
+      setShowAddBookModal(false);
     } catch (err) {
       console.error('Error uploading group book:', err);
     } finally {
@@ -309,69 +346,85 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
     }
   };
 
-  if (isLoading) {
-    return <div className="py-24 text-center text-xs text-gray-400">Carregando detalhes do clube...</div>;
+  const handleRemoveBookSubmit = async () => {
+    if (!group || !deletingBook) return;
+    setIsRemovingBook(true);
+    try {
+      await apiService.removeBookFromGroup(group.id, deletingBook.id);
+      setGroupBooks(groupBooks.filter((b) => b.id !== deletingBook.id));
+      setDeletingBook(null);
+    } catch (err) {
+      console.error('Error removing book from group:', err);
+    } finally {
+      setIsRemovingBook(false);
+    }
+  };
+
+  const copyInviteCode = () => {
+    if (!group) return;
+    navigator.clipboard.writeText(group.invite_code);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2500);
+  };
+
+  if (isLoading || !group) {
+    return (
+      <div className="py-20 text-center text-xs text-gray-400 font-mono">
+        Carregando detalhes do clube de leitura...
+      </div>
+    );
   }
 
-  if (!group) return null;
-
-  const isOwner = group.owner_id === user?.id;
   const groupBookIds = new Set(groupBooks.map((b) => b.id));
+  const parsedSchedule = parseMeetingSchedule(group.meeting_schedule);
+  const scheduleSummaryStr = formatScheduleSummary(group.meeting_schedule);
 
   return (
-    <div className="max-w-6xl mx-auto flex flex-col gap-8 pb-12">
+    <div className="max-w-6xl mx-auto flex flex-col gap-8 pb-16">
       
-      {/* HEADER HERO WITH COVER BANNER AND GROUP LOGO */}
+      {/* NAVIGATION BACK BUTTON */}
+      <div className="flex items-center justify-between">
+        <Link
+          to="/groups"
+          className="text-xs font-bold text-gray-400 hover:text-amber-400 flex items-center gap-2 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Voltar para Clubes de Leitura</span>
+        </Link>
+      </div>
+
+      {/* HERO BANNER & HEADER */}
       <div className="relative rounded-3xl glass-panel bg-[#131722] border border-white/10 overflow-hidden shadow-2xl">
-        {/* COVER BANNER */}
-        <div className="h-44 sm:h-56 w-full relative overflow-hidden bg-gradient-to-r from-amber-500/20 via-indigo-500/20 to-amber-500/20">
+        <div className="h-48 sm:h-64 w-full relative">
           {group.cover_url ? (
-            <img
-              src={group.cover_url}
-              alt={group.name}
-              className="w-full h-full object-cover"
-            />
+            <img src={group.cover_url} alt={group.name} className="w-full h-full object-cover" />
           ) : (
-            <div className="w-full h-full bg-gradient-to-tr from-amber-500/20 via-[#131722] to-indigo-500/30" />
+            <div className="w-full h-full bg-gradient-to-r from-amber-500/20 via-[#131722] to-indigo-500/30" />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#131722] via-[#131722]/60 to-black/30" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#131722] via-[#131722]/50 to-transparent" />
 
-          {/* BACK BUTTON */}
-          <Link
-            to="/groups"
-            className="absolute top-4 left-4 z-20 p-2.5 rounded-2xl bg-black/60 backdrop-blur-md text-gray-300 hover:text-white border border-white/15 transition-colors shadow-lg"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-
-          {/* CODE SHARE & EDIT ACTIONS AT TOP RIGHT */}
-          <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
-            <div className="flex items-center gap-3 bg-black/70 backdrop-blur-md px-3.5 py-1.5 rounded-2xl border border-white/15 shadow-lg">
-              <div className="flex flex-col">
-                <span className="text-[9px] text-gray-400 uppercase font-semibold">Código</span>
-                <span className="text-xs font-bold text-amber-300 font-mono">{group.invite_code}</span>
-              </div>
+          {/* TOP FLOATING BADGES */}
+          <div className="absolute top-4 left-4 right-4 z-10 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="px-3 py-1 rounded-full text-xs font-bold bg-black/70 backdrop-blur-md text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 shadow-lg">
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                Clube Privado
+              </span>
               <button
                 onClick={copyInviteCode}
-                className="p-1.5 rounded-xl bg-amber-500 text-black hover:bg-amber-400 transition-all cursor-pointer shadow-md"
-                title="Copiar código"
+                className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-black/70 backdrop-blur-md text-amber-300 border border-amber-500/30 flex items-center gap-1.5 hover:border-amber-400 transition-all cursor-pointer shadow-lg"
               >
-                {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-amber-400" />}
+                <span>Código: {group.invite_code}</span>
               </button>
             </div>
 
             {isOwner && (
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <button
-                  onClick={() => {
-                    setEditGroupName(group.name);
-                    setEditGroupDesc(group.description || '');
-                    setEditGroupImage(group.image_url || '');
-                    setEditGroupCover(group.cover_url || '');
-                    setShowEditModal(true);
-                  }}
+                  onClick={() => setShowEditModal(true)}
                   className="p-2.5 rounded-2xl bg-black/70 backdrop-blur-md hover:bg-amber-500 hover:text-black text-amber-300 border border-white/15 transition-colors cursor-pointer shadow-lg"
-                  title="Editar Clube"
+                  title="Editar Clube & Agenda"
                 >
                   <Edit3 className="w-4 h-4" />
                 </button>
@@ -387,66 +440,102 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
           </div>
         </div>
 
-        {/* HERO DETAILS CONTENT OVERLAPPING BANNER */}
-        <div className="p-6 sm:p-8 pt-0 relative z-10 flex flex-col sm:flex-row items-start sm:items-end gap-5 -mt-10 sm:-mt-14">
-          {/* GROUP LOGO / AVATAR */}
-          <div className="shrink-0">
+        {/* HERO DETAILS OVERLAPPING BANNER */}
+        <div className="p-6 sm:p-8 pt-0 relative z-10 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6 -mt-16 sm:-mt-20">
+          <div className="flex flex-col sm:flex-row items-start sm:items-end gap-5">
             {group.image_url ? (
               <img
                 src={group.image_url}
                 alt={group.name}
-                className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl object-cover border-4 border-[#131722] shadow-2xl bg-[#131722]"
+                className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-cover border-4 border-[#131722] shadow-2xl bg-[#131722] shrink-0"
               />
             ) : (
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl bg-[#131722] border-4 border-[#131722] flex items-center justify-center shadow-2xl">
-                <Users className="w-10 h-10 text-amber-400" />
+              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-[#1e2330] border-4 border-[#131722] flex items-center justify-center text-amber-400 shadow-2xl shrink-0">
+                <Users className="w-12 h-12" />
               </div>
             )}
-          </div>
 
-          <div className="flex flex-col gap-1 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                Clube Privado Exclusivo
+            <div className="flex flex-col gap-1 text-left">
+              <span className="text-xs text-amber-400 font-mono">
+                Criado por {group.owner_name || 'Moderador do Clube'}
               </span>
+              <h1 className="font-serif-title text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                {group.name}
+              </h1>
+              <p className="text-xs text-gray-400 font-light max-w-2xl leading-relaxed">
+                {group.description || 'Sem descrição cadastrada.'}
+              </p>
             </div>
-
-            <h1 className="font-serif-title text-2xl sm:text-3xl font-bold text-white tracking-tight">
-              {group.name}
-            </h1>
-            <p className="text-xs text-gray-400 font-light max-w-2xl leading-relaxed">
-              {group.description || 'Sem descrição cadastrada.'}
-            </p>
           </div>
         </div>
+
+        {/* AGENDA QUICK ACCESS BANNER */}
+        {parsedSchedule && (
+          <div className="mx-6 sm:mx-8 mb-6 p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-black/40 to-indigo-500/15 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center shrink-0">
+                <Calendar className="w-5 h-5" />
+              </div>
+              <div className="flex flex-col text-left">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="text-xs font-bold text-white">Próximo Encontro do Clube</span>
+                </div>
+                <span className="text-xs text-amber-300 font-medium mt-0.5">{scheduleSummaryStr}</span>
+              </div>
+            </div>
+
+            {parsedSchedule.meeting_link && (
+              <a
+                href={parsedSchedule.meeting_link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs flex items-center gap-2 transition-all shadow-lg shrink-0 cursor-pointer"
+              >
+                <Video className="w-4 h-4" />
+                <span>Entrar na Reunião Online</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+        )}
       </div>
 
       {/* TABS SELECTOR */}
-      <div className="flex bg-black/40 p-1.5 rounded-2xl border border-white/10 max-w-md">
+      <div className="flex bg-black/40 p-1.5 rounded-2xl border border-white/10 max-w-xl overflow-x-auto custom-scrollbar">
         <button
           onClick={() => setActiveTab('books')}
-          className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
             activeTab === 'books' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-white'
           }`}
         >
           <BookOpen className="w-4 h-4" />
-          <span>Livros do Clube ({groupBooks.length})</span>
+          <span>Acervo ({groupBooks.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('agenda')}
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
+            activeTab === 'agenda' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-white'
+          }`}
+        >
+          <Calendar className="w-4 h-4" />
+          <span>Agenda de Encontros</span>
         </button>
 
         <button
           onClick={() => setActiveTab('wall')}
-          className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
             activeTab === 'wall' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-white'
           }`}
         >
           <MessageSquare className="w-4 h-4" />
-          <span>Mural de Debates ({discussions.length})</span>
+          <span>Mural ({discussions.length})</span>
         </button>
 
         <button
           onClick={() => setActiveTab('members')}
-          className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
             activeTab === 'members' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-white'
           }`}
         >
@@ -459,7 +548,7 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
       {activeTab === 'books' && (
         <div className="flex flex-col gap-6">
           <div className="flex items-center justify-between">
-            <h2 className="font-serif-title text-xl font-bold text-white">Acervo do Clube</h2>
+            <h2 className="font-serif-title text-xl font-bold text-white">Acervo de Livros do Clube</h2>
             <button
               onClick={() => setShowAddBookModal(true)}
               className="px-4 py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-lg"
@@ -474,7 +563,7 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
               <BookOpen className="w-10 h-10 text-amber-400" />
               <h3 className="font-serif-title text-base font-bold text-white">Nenhum livro vinculado a este clube ainda</h3>
               <p className="text-xs text-gray-400 font-light max-w-sm">
-                Selecione livros existentes da biblioteca pública ou faça o upload de um PDF exclusivo para os membros do clube.
+                Selecione livros da biblioteca pública ou faça o upload de um PDF exclusivo para os membros do clube.
               </p>
               <button
                 onClick={() => setShowAddBookModal(true)}
@@ -517,20 +606,12 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
 
                   <div className="flex items-center gap-2">
                     <Link
-                      to={`/groups/${group.id}/read/${b.id}`}
-                      className="flex-1 py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-md"
+                      to={`/read/${b.id}`}
+                      className="w-full py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500 hover:text-black text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
                     >
                       <BookOpen className="w-4 h-4" />
-                      <span>Entrar na Sala de Leitura</span>
+                      <span>Ler no Clube</span>
                     </Link>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingBook(b)}
-                      title="Remover do clube"
-                      className="px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500 hover:text-white transition-all cursor-pointer font-bold text-xs flex items-center justify-center shrink-0"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
                   </div>
                 </div>
               ))}
@@ -539,84 +620,219 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
         </div>
       )}
 
-      {/* TAB 2: WALL & DISCUSSIONS */}
+      {/* TAB 2: AGENDA DE ENCONTROS */}
+      {activeTab === 'agenda' && (
+        <div className="flex flex-col gap-6">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif-title text-xl font-bold text-white flex items-center gap-2">
+              <Calendar className="w-5 h-5 text-amber-400" />
+              <span>Agenda Oficial de Encontros do Clube</span>
+            </h2>
+
+            {isOwner && (
+              <button
+                onClick={() => setShowEditModal(true)}
+                className="px-4 py-2.5 rounded-xl bg-amber-500 text-black font-bold text-xs flex items-center gap-1.5 hover:bg-amber-400 transition-all cursor-pointer shadow-lg"
+              >
+                <Edit3 className="w-4 h-4" />
+                <span>Configurar Agenda</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            
+            {/* LEFT COLUMN: SCHEDULE SUMMARY CARD */}
+            <div className="md:col-span-1 glass-panel p-6 rounded-3xl bg-[#131722] border border-white/10 flex flex-col gap-5 shadow-xl h-fit">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center">
+                <Clock className="w-6 h-6" />
+              </div>
+
+              <div className="flex flex-col gap-1 text-left">
+                <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">Frequência dos Encontros</span>
+                <h3 className="font-serif-title text-lg font-bold text-white">{scheduleSummaryStr}</h3>
+              </div>
+
+              {parsedSchedule?.meeting_link && (
+                <a
+                  href={parsedSchedule.meeting_link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-lg cursor-pointer"
+                >
+                  <Video className="w-4 h-4 text-black" />
+                  <span>Acessar Sala do Google Meet / Zoom</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
+
+            {/* RIGHT COLUMN: CALENDAR LIST OF MEETINGS */}
+            <div className="md:col-span-2 glass-panel p-6 sm:p-8 rounded-3xl bg-[#131722] border border-white/10 flex flex-col gap-6 shadow-xl text-left">
+              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <h3 className="font-serif-title text-base font-bold text-white flex items-center gap-2">
+                  <Calendar className="w-4.5 h-4.5 text-indigo-400" />
+                  <span>Próximas Datas de Reunião</span>
+                </h3>
+              </div>
+
+              {!parsedSchedule ? (
+                <div className="py-8 text-center text-xs text-gray-400">
+                  Nenhuma agenda cadastrada. O moderador do clube pode configurar os dias no menu de edição.
+                </div>
+              ) : parsedSchedule.frequency === 'weekly' ? (
+                <div className="flex flex-col gap-3">
+                  {parsedSchedule.days_of_week?.map((day: string) => (
+                    <div
+                      key={day}
+                      className="p-4 rounded-2xl bg-black/30 border border-amber-500/20 flex items-center justify-between gap-4"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-300 font-bold text-xs flex items-center justify-center shrink-0">
+                          {day.substring(0, 3)}
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="text-sm font-bold text-white">{day}</span>
+                          <span className="text-xs text-gray-400 font-mono">
+                            Horário: {parsedSchedule.meeting_time || '20:00'} (Encontro Semanal)
+                          </span>
+                        </div>
+                      </div>
+
+                      <span className="px-3 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                        🔄 Recorrente
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {parsedSchedule.specific_dates?.map((dateStr: string, idx: number) => {
+                    const d = new Date(dateStr + 'T00:00:00');
+                    const isFirst = idx === 0;
+
+                    return (
+                      <div
+                        key={dateStr}
+                        className={`p-4 rounded-2xl border flex items-center justify-between gap-4 ${
+                          isFirst ? 'bg-amber-500/10 border-amber-500/40' : 'bg-black/30 border-white/10'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className={`w-10 h-10 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 ${
+                            isFirst ? 'bg-amber-500 text-black' : 'bg-white/10 text-white'
+                          }`}>
+                            {d.getDate()}
+                          </div>
+                          <div className="flex flex-col">
+                            <span className="text-sm font-bold text-white">
+                              {d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}
+                            </span>
+                            <span className="text-xs text-gray-400 font-mono">
+                              Horário: {parsedSchedule.meeting_time || '20:00'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {isFirst ? (
+                          <span className="px-3 py-1 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+                            Próximo Encontro
+                          </span>
+                        ) : (
+                          <span className="px-3 py-1 rounded-full text-[10px] font-bold bg-white/5 text-gray-400 border border-white/10">
+                            Agendado
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: DISCUSSION WALL */}
       {activeTab === 'wall' && (
         <div className="flex flex-col gap-6">
-          <form onSubmit={handlePostDiscussion} className="glass-panel p-5 rounded-3xl bg-[#131722] border border-white/10 flex flex-col gap-3">
-            <span className="text-xs font-bold text-white flex items-center gap-1.5">
-              <MessageSquare className="w-4 h-4 text-amber-400" />
-              <span>Publicar Comentário no Mural do Clube</span>
-            </span>
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif-title text-xl font-bold text-white">Mural de Debates do Clube</h2>
+          </div>
 
-            {groupBooks.length > 0 && (
+          {/* POST NEW DISCUSSION FORM */}
+          <form onSubmit={handlePostDiscussion} className="glass-panel p-6 rounded-3xl bg-[#131722] border border-white/10 flex flex-col gap-4 shadow-xl">
+            <textarea
+              rows={3}
+              placeholder="Inicie um debate, compartilhe um insight sobre um livro do clube..."
+              value={newDiscussionText}
+              onChange={(e) => setNewDiscussionText(e.target.value)}
+              className="w-full bg-black/40 border border-white/10 rounded-2xl p-4 text-xs text-white leading-relaxed focus:outline-none focus:border-amber-500/50 font-serif"
+            />
+
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
               <select
                 value={selectedBookForDiscussion}
                 onChange={(e) => setSelectedBookForDiscussion(e.target.value)}
-                className="bg-[#0c0e14] border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-300 focus:outline-none max-w-xs font-medium cursor-pointer"
+                className="w-full sm:w-auto bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-300 font-medium focus:outline-none cursor-pointer"
               >
-                <option value="">Debate Geral (Sem livro específico)</option>
+                <option value="">Nenhum livro específico selecionado</option>
                 {groupBooks.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    Relacionado a: {b.title}
+                  <option key={b.id} value={b.title}>
+                    Debater: {b.title}
                   </option>
                 ))}
               </select>
-            )}
 
-            <textarea
-              rows={3}
-              required
-              placeholder="Compartilhe seus pensamentos, trechos marcantes ou dúvidas sobre os livros com o clube..."
-              value={newDiscussionText}
-              onChange={(e) => setNewDiscussionText(e.target.value)}
-              className="w-full bg-black/40 border border-white/10 rounded-xl p-3.5 text-xs text-white leading-relaxed focus:outline-none focus:border-amber-500/50"
-            />
-
-            <button
-              type="submit"
-              disabled={!newDiscussionText.trim() || isPostingDiscussion}
-              className="py-2.5 px-5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black text-xs font-bold flex items-center justify-center gap-2 transition-all self-end disabled:opacity-50 cursor-pointer shadow-lg"
-            >
-              <Send className="w-3.5 h-3.5 text-black" />
-              <span>{isPostingDiscussion ? 'Publicando...' : 'Publicar no Mural'}</span>
-            </button>
+              <button
+                type="submit"
+                disabled={!newDiscussionText.trim() || isPostingDiscussion}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 shadow-md"
+              >
+                <Send className="w-3.5 h-3.5 text-black" />
+                <span>{isPostingDiscussion ? 'Publicando...' : 'Publicar no Mural'}</span>
+              </button>
+            </div>
           </form>
 
+          {/* DISCUSSIONS LIST */}
           {discussions.length === 0 ? (
-            <div className="py-12 text-center text-xs text-gray-400 italic">
-              Nenhuma publicação no mural ainda. Seja o primeiro a iniciar o debate!
+            <div className="glass-panel p-12 rounded-3xl bg-[#131722] border border-white/10 text-center text-xs text-gray-400">
+              Nenhuma discussão iniciada ainda. Seja o primeiro a publicar no mural!
             </div>
           ) : (
             <div className="flex flex-col gap-4">
-              {discussions.map((dsc) => (
+              {discussions.map((d) => (
                 <div
-                  key={dsc.id}
-                  className="glass-panel p-5 rounded-2xl bg-[#131722] border border-white/10 flex flex-col gap-3 text-left"
+                  key={d.id}
+                  className="glass-panel p-6 rounded-3xl bg-[#131722] border border-white/10 flex flex-col gap-3 text-left shadow-lg"
                 >
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-3">
                       <img
-                        src={dsc.user_avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(dsc.user_name)}`}
-                        alt={dsc.user_name}
-                        className="w-8 h-8 rounded-full object-cover border border-amber-500/30"
+                        src={d.user_avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(d.user_name)}`}
+                        alt={d.user_name}
+                        className="w-9 h-9 rounded-full object-cover border border-amber-500/30"
                       />
                       <div className="flex flex-col">
-                        <span className="text-xs font-bold text-white">{dsc.user_name}</span>
+                        <span className="text-xs font-bold text-white">{d.user_name}</span>
                         <span className="text-[10px] text-gray-400 font-mono">
-                          {new Date(dsc.created_at).toLocaleDateString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                          {new Date(d.created_at).toLocaleDateString('pt-BR')} às {new Date(d.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
                     </div>
 
-                    {dsc.book_title && (
-                      <span className="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 text-[10px] font-mono">
-                        📖 {dsc.book_title}
+                    {d.book_title && (
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                        📖 {d.book_title}
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs sm:text-sm text-gray-200 leading-relaxed font-sans whitespace-pre-wrap">
-                    {dsc.content}
+                  <p className="text-xs text-gray-300 leading-relaxed font-serif pt-2 border-t border-white/5">
+                    {d.content}
                   </p>
                 </div>
               ))}
@@ -625,105 +841,66 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
         </div>
       )}
 
-      {/* TAB 3: MEMBERS LIST */}
+      {/* TAB 4: MEMBERS */}
       {activeTab === 'members' && (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-6">
           <div className="flex items-center justify-between">
             <h2 className="font-serif-title text-xl font-bold text-white flex items-center gap-2">
               <Users className="w-5 h-5 text-amber-400" />
               <span>Participantes do Clube ({members.length})</span>
             </h2>
 
-            <button
-              onClick={() => setShowAddMemberModal(true)}
-              className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Vincular Membro ao Clube</span>
-            </button>
+            {isOwner && (
+              <button
+                onClick={() => setShowAddMemberModal(true)}
+                className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
+              >
+                <UserPlus className="w-4 h-4 text-black" />
+                <span>Vincular Outro Usuário</span>
+              </button>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
             {members.map((m) => (
               <div
                 key={m.id}
-                className="p-4 rounded-2xl glass-panel bg-[#131722] border border-white/10 flex items-center gap-3.5"
+                className="glass-panel p-4 rounded-2xl bg-[#131722] border border-white/10 flex items-center justify-between gap-3 text-left shadow-md"
               >
-                <img
-                  src={m.user_avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(m.user_name)}`}
-                  alt={m.user_name}
-                  className="w-10 h-10 rounded-full object-cover border border-amber-500/40"
-                />
-                <div className="flex flex-col truncate">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3 truncate">
+                  <img
+                    src={m.user_avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(m.user_name)}`}
+                    alt={m.user_name}
+                    className="w-10 h-10 rounded-full object-cover border border-amber-500/30 shrink-0"
+                  />
+                  <div className="flex flex-col truncate">
                     <span className="text-xs font-bold text-white truncate">{m.user_name}</span>
-                    {m.role === 'owner' && (
-                      <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                        Dono do Clube
-                      </span>
-                    )}
+                    <span className="text-[10px] text-gray-400 font-mono">
+                      Membro desde {new Date(m.joined_at).toLocaleDateString('pt-BR')}
+                    </span>
                   </div>
-                  <span className="text-[10px] text-gray-400 font-mono">
-                    Entrou em {new Date(m.joined_at).toLocaleDateString('pt-BR')}
-                  </span>
                 </div>
+
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                    m.role === 'owner'
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                      : 'bg-white/5 text-gray-400 border border-white/10'
+                  }`}
+                >
+                  {m.role === 'owner' ? 'Moderador' : 'Leitor'}
+                </span>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      {/* ADD / LINK MEMBER MODAL */}
-      {showAddMemberModal && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-md glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
-              <div className="flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-amber-400" />
-                <h3 className="font-serif-title text-lg font-bold text-white">Vincular Membro ao Clube</h3>
-              </div>
-              <button
-                onClick={() => setShowAddMemberModal(false)}
-                className="p-1 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddMemberSubmit} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-gray-300">Nome Completo do Leitor *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ex: Maria Silva, Lucas Andrade..."
-                  value={newMemberName}
-                  onChange={(e) => setNewMemberName(e.target.value)}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
-                />
-              </div>
-
-              <p className="text-[11px] text-gray-400 leading-relaxed font-light">
-                O leitor será vinculado instantaneamente como participante ativo deste clube e terá acesso aos livros e discussões exclusivas.
-              </p>
-
-              <button
-                type="submit"
-                disabled={!newMemberName.trim() || isAddingMember}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer mt-2 disabled:opacity-50 shadow-lg"
-              >
-                <UserPlus className="w-4 h-4 text-black" />
-                <span>{isAddingMember ? 'Adicionando...' : 'Confirmar & Vincular Membro'}</span>
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* EDIT GROUP MODAL */}
+      {/* EDIT GROUP MODAL WITH SCHEDULE */}
       {showEditModal && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-md glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl">
+          <div className="w-full max-w-lg glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
+            
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-2">
                 <Edit3 className="w-5 h-5 text-amber-400" />
@@ -755,8 +932,130 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
                   rows={3}
                   value={editGroupDesc}
                   onChange={(e) => setEditGroupDesc(e.target.value)}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none"
+                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-amber-500/50"
                 />
+              </div>
+
+              {/* SEÇÃO AGENDA & ENCONTROS EDIT */}
+              <div className="flex flex-col gap-3 p-4 rounded-2xl bg-black/40 border border-white/10">
+                <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4" />
+                  <span>Agenda & Frequência dos Encontros</span>
+                </span>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditFrequency('weekly')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      editFrequency === 'weekly'
+                        ? 'bg-amber-500 text-black border-amber-400'
+                        : 'bg-white/5 text-gray-400 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    📅 Dias da Semana
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditFrequency('specific_dates')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      editFrequency === 'specific_dates'
+                        ? 'bg-amber-500 text-black border-amber-400'
+                        : 'bg-white/5 text-gray-400 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    📆 Datas Específicas
+                  </button>
+                </div>
+
+                {editFrequency === 'weekly' ? (
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[11px] font-semibold text-gray-300">Selecione os dias da semana:</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {WEEKDAYS.map((day) => {
+                        const isSelected = editDaysOfWeek.includes(day);
+                        return (
+                          <button
+                            key={day}
+                            type="button"
+                            onClick={() => toggleEditWeekday(day)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                                : 'bg-black/40 text-gray-400 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            {day.split('-')[0]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[11px] font-semibold text-gray-300">Datas Agendadas:</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="date"
+                        value={editNewDateInput}
+                        onChange={(e) => setEditNewDateInput(e.target.value)}
+                        className="flex-1 bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddEditSpecificDate}
+                        className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl text-xs cursor-pointer hover:bg-amber-400"
+                      >
+                        + Data
+                      </button>
+                    </div>
+
+                    {editSpecificDates.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        {editSpecificDates.map((dateStr) => (
+                          <span
+                            key={dateStr}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-mono flex items-center gap-1.5"
+                          >
+                            <span>{new Date(dateStr + 'T00:00:00').toLocaleDateString('pt-BR')}</span>
+                            <button
+                              type="button"
+                              onClick={() => setEditSpecificDates(editSpecificDates.filter((d) => d !== dateStr))}
+                              className="text-gray-400 hover:text-red-400 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-1">
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[11px] font-semibold text-gray-300">Horário dos Encontros</label>
+                    <input
+                      type="time"
+                      value={editMeetingTime}
+                      onChange={(e) => setEditMeetingTime(e.target.value)}
+                      className="bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-300 font-mono focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[11px] font-semibold text-gray-300">Link Google Meet / Zoom</label>
+                    <input
+                      type="url"
+                      placeholder="https://meet.google.com/..."
+                      value={editMeetingLink}
+                      onChange={(e) => setEditMeetingLink(e.target.value)}
+                      className="bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
               </div>
 
               {/* FOTO E CAPA EDIT INPUTS */}
@@ -846,6 +1145,51 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
                 Sim, Excluir
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD MEMBER DIRECTLY MODAL */}
+      {showAddMemberModal && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+          <div className="w-full max-w-md glass-panel bg-[#131722] border border-white/15 rounded-3xl p-6 sm:p-8 flex flex-col gap-6 shadow-2xl">
+            
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <div className="flex items-center gap-2">
+                <UserPlus className="w-5 h-5 text-amber-400" />
+                <h3 className="font-serif-title text-lg font-bold text-white">Vincular Novo Leitor ao Clube</h3>
+              </div>
+              <button
+                onClick={() => setShowAddMemberModal(false)}
+                className="p-1 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddMemberByOwner} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-gray-300">Nome do Leitor / Participante *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex: Carlos Andrade, Marina Silva..."
+                  value={newMemberName}
+                  onChange={(e) => setNewMemberName(e.target.value)}
+                  className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={!newMemberName.trim() || isAddingMember}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer mt-2 disabled:opacity-50 shadow-lg"
+              >
+                <UserPlus className="w-4 h-4 text-black" />
+                <span>{isAddingMember ? 'Vinculando...' : 'Adicionar ao Clube'}</span>
+              </button>
+            </form>
+
           </div>
         </div>
       )}

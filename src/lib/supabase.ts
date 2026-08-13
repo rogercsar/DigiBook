@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { 
   Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk, 
   ReadingGoal, BookHighlight, BookNote, ReadingStreak, BookReview, ReadingGroup, 
-  GroupMember, GroupDiscussion 
+  GroupMember, GroupDiscussion, GroupMeetingSchedule 
 } from '../types';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
@@ -73,8 +73,42 @@ function toDbReadingGroup(group: Partial<ReadingGroup>) {
   if (group.is_private !== undefined) dbObj.is_private = group.is_private;
   if (group.image_url !== undefined) dbObj.image_url = group.image_url;
   if (group.cover_url !== undefined) dbObj.cover_url = group.cover_url;
+  if (group.meeting_schedule !== undefined) {
+    dbObj.meeting_schedule = typeof group.meeting_schedule === 'string'
+      ? group.meeting_schedule
+      : JSON.stringify(group.meeting_schedule);
+  }
   if (group.created_at !== undefined) dbObj.created_at = group.created_at;
   return dbObj;
+}
+
+export function parseMeetingSchedule(schedule?: GroupMeetingSchedule | string): GroupMeetingSchedule | undefined {
+  if (!schedule) return undefined;
+  if (typeof schedule === 'object') return schedule;
+  try {
+    return JSON.parse(schedule);
+  } catch {
+    return undefined;
+  }
+}
+
+export function formatScheduleSummary(scheduleObj?: GroupMeetingSchedule | string): string {
+  const s = parseMeetingSchedule(scheduleObj);
+  if (!s) return 'Sem agendamento cadastrado.';
+
+  const timeStr = s.meeting_time ? `às ${s.meeting_time}` : '';
+
+  if (s.frequency === 'weekly') {
+    const days = (s.days_of_week && s.days_of_week.length > 0) ? s.days_of_week.join(', ') : 'Dias a definir';
+    return `Toda ${days} ${timeStr}`.trim();
+  }
+
+  if (s.frequency === 'specific_dates') {
+    const count = s.specific_dates?.length || 0;
+    return `${count} ${count === 1 ? 'encontro agendado' : 'encontros agendados'} ${timeStr}`.trim();
+  }
+
+  return 'Encontros do Clube';
 }
 
 function toDbGroupMember(member: Partial<GroupMember>) {
@@ -1076,6 +1110,23 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
   return resultGroups;
 }
 
+export async function getReadingGroupById(groupId: string): Promise<ReadingGroup | null> {
+  const targetId = groupId.trim().toLowerCase();
+
+  try {
+    const { data } = await supabase
+      .from('reading_groups')
+      .select('*')
+      .eq('id', groupId)
+      .single();
+    if (data) return data;
+  } catch {}
+
+  const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+  const localMatch = localGroups.find((g) => g.id && g.id.trim().toLowerCase() === targetId);
+  return localMatch || null;
+}
+
 async function saveGroupMemberToDb(member: GroupMember, groupObj?: ReadingGroup): Promise<void> {
   try {
     if (member.user_id) {
@@ -1113,7 +1164,8 @@ export async function createReadingGroup(
   description: string,
   owner: UserProfile,
   imageUrl?: string,
-  coverUrl?: string
+  coverUrl?: string,
+  meetingSchedule?: GroupMeetingSchedule | string
 ): Promise<ReadingGroup> {
   const inviteCode = 'CLUBE-' + Math.random().toString(36).substring(2, 8).toUpperCase();
   const groupId = 'grp_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
@@ -1128,6 +1180,7 @@ export async function createReadingGroup(
     is_private: true,
     image_url: imageUrl,
     cover_url: coverUrl,
+    meeting_schedule: meetingSchedule,
     created_at: new Date().toISOString(),
   };
 
@@ -1892,14 +1945,18 @@ export const apiService = {
   linkBookToGroup,
   removeBookFromGroup,
   getReadingGroups,
+  getReadingGroupById,
   createReadingGroup,
   updateReadingGroup,
   deleteReadingGroup,
   joinReadingGroup,
   getGroupMembers,
   addMemberToGroup,
+  addMemberToGroupDirectly: addMemberToGroup,
   getGroupDiscussions,
   addGroupDiscussion,
+  createGroupDiscussion: addGroupDiscussion,
+  addBookToGroup: linkBookToGroup,
   getReadingProgress,
   saveReadingProgress,
   recordReadingLog,

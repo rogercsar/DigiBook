@@ -37,6 +37,7 @@ CREATE TABLE public.reading_groups (
   is_private BOOLEAN DEFAULT true,
   image_url TEXT,
   cover_url TEXT,
+  meeting_schedule TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 

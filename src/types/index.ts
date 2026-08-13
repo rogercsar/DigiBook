@@ -50,6 +50,15 @@ export interface BookReview {
   created_at: string;
 }
 
+export interface GroupMeetingSchedule {
+  frequency: 'weekly' | 'monthly' | 'specific_dates';
+  days_of_week?: string[];
+  meeting_time?: string;
+  specific_dates?: string[];
+  meeting_link?: string;
+  notes?: string;
+}
+
 export interface ReadingGroup {
   id: string;
   name: string;
@@ -60,6 +69,7 @@ export interface ReadingGroup {
   is_private: boolean;
   image_url?: string;
   cover_url?: string;
+  meeting_schedule?: GroupMeetingSchedule | string;
   members_count?: number;
   books_count?: number;
   created_at: string;

@@ -1,10 +1,10 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
-  Users, Plus, Key, Lock, ArrowRight, ShieldCheck, Sparkles, BookOpen, Copy, Check, AlertCircle, X, Edit3, Trash2, Save, Upload, Image as ImageIcon 
+  Users, Plus, Key, Lock, ArrowRight, ShieldCheck, Sparkles, BookOpen, Copy, Check, AlertCircle, X, Edit3, Trash2, Save, Upload, Image as ImageIcon, Calendar 
 } from 'lucide-react';
-import type { ReadingGroup, UserProfile } from '../types';
-import { apiService } from '../lib/supabase';
+import type { GroupMeetingSchedule, ReadingGroup, UserProfile } from '../types';
+import { apiService, parseMeetingSchedule, formatScheduleSummary } from '../lib/supabase';
 
 interface ReadingGroupsProps {
   user: UserProfile | null;
@@ -15,6 +15,16 @@ const PRESET_COVERS = [
   { label: 'Estudo & Conhecimento', url: 'https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&fit=crop&w=1200&q=80' },
   { label: 'Desenvolvimento Pessoal', url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=1200&q=80' },
   { label: 'Tecnologia & Futuro', url: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1200&q=80' },
+];
+
+const WEEKDAYS = [
+  'Segunda-feira',
+  'Terça-feira',
+  'Quarta-feira',
+  'Quinta-feira',
+  'Sexta-feira',
+  'Sábado',
+  'Domingo',
 ];
 
 export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
@@ -39,6 +49,15 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
   const [editGroupDesc, setEditGroupDesc] = useState('');
   const [editGroupImage, setEditGroupImage] = useState('');
   const [editGroupCover, setEditGroupCover] = useState('');
+
+  // Edit Schedule States
+  const [editFrequency, setEditFrequency] = useState<'weekly' | 'monthly' | 'specific_dates'>('weekly');
+  const [editDaysOfWeek, setEditDaysOfWeek] = useState<string[]>(['Segunda-feira']);
+  const [editMeetingTime, setEditMeetingTime] = useState('20:00');
+  const [editSpecificDates, setEditSpecificDates] = useState<string[]>([]);
+  const [editNewDateInput, setEditNewDateInput] = useState('');
+  const [editMeetingLink, setEditMeetingLink] = useState('');
+
   const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null);
 
   // Form States for Creation
@@ -46,6 +65,14 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
   const [newGroupDesc, setNewGroupDesc] = useState('');
   const [newGroupImage, setNewGroupImage] = useState('');
   const [newGroupCover, setNewGroupCover] = useState('');
+
+  // Creation Schedule States
+  const [newFrequency, setNewFrequency] = useState<'weekly' | 'monthly' | 'specific_dates'>('weekly');
+  const [newDaysOfWeek, setNewDaysOfWeek] = useState<string[]>(['Segunda-feira']);
+  const [newMeetingTime, setNewMeetingTime] = useState('20:00');
+  const [newSpecificDates, setNewSpecificDates] = useState<string[]>([]);
+  const [newDateInput, setNewDateInput] = useState('');
+  const [newMeetingLink, setNewMeetingLink] = useState('');
 
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
@@ -114,6 +141,70 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
     }
   };
 
+  // Toggle Weekday for Creation
+  const toggleNewWeekday = (day: string) => {
+    if (newDaysOfWeek.includes(day)) {
+      if (newDaysOfWeek.length > 1) {
+        setNewDaysOfWeek(newDaysOfWeek.filter((d) => d !== day));
+      }
+    } else {
+      setNewDaysOfWeek([...newDaysOfWeek, day]);
+    }
+  };
+
+  // Toggle Weekday for Edit
+  const toggleEditWeekday = (day: string) => {
+    if (editDaysOfWeek.includes(day)) {
+      if (editDaysOfWeek.length > 1) {
+        setEditDaysOfWeek(editDaysOfWeek.filter((d) => d !== day));
+      }
+    } else {
+      setEditDaysOfWeek([...editDaysOfWeek, day]);
+    }
+  };
+
+  // Add Specific Date for Creation
+  const handleAddNewSpecificDate = () => {
+    if (!newDateInput) return;
+    if (!newSpecificDates.includes(newDateInput)) {
+      setNewSpecificDates([...newSpecificDates, newDateInput].sort());
+    }
+    setNewDateInput('');
+  };
+
+  // Add Specific Date for Edit
+  const handleAddEditSpecificDate = () => {
+    if (!editNewDateInput) return;
+    if (!editSpecificDates.includes(editNewDateInput)) {
+      setEditSpecificDates([...editSpecificDates, editNewDateInput].sort());
+    }
+    setEditNewDateInput('');
+  };
+
+  // Open Edit Modal with populate
+  const openEditModal = (grp: ReadingGroup) => {
+    setEditingGroup(grp);
+    setEditGroupName(grp.name);
+    setEditGroupDesc(grp.description || '');
+    setEditGroupImage(grp.image_url || '');
+    setEditGroupCover(grp.cover_url || '');
+
+    const schedule = parseMeetingSchedule(grp.meeting_schedule);
+    if (schedule) {
+      setEditFrequency(schedule.frequency || 'weekly');
+      setEditDaysOfWeek(schedule.days_of_week || ['Segunda-feira']);
+      setEditMeetingTime(schedule.meeting_time || '20:00');
+      setEditSpecificDates(schedule.specific_dates || []);
+      setEditMeetingLink(schedule.meeting_link || '');
+    } else {
+      setEditFrequency('weekly');
+      setEditDaysOfWeek(['Segunda-feira']);
+      setEditMeetingTime('20:00');
+      setEditSpecificDates([]);
+      setEditMeetingLink('');
+    }
+  };
+
   // Handle Create Group Submission
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,13 +213,22 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
     setIsSubmitting(true);
     setErrorMsg('');
 
+    const scheduleObj: GroupMeetingSchedule = {
+      frequency: newFrequency,
+      days_of_week: newFrequency === 'weekly' ? newDaysOfWeek : undefined,
+      meeting_time: newMeetingTime || undefined,
+      specific_dates: newFrequency === 'specific_dates' ? newSpecificDates : undefined,
+      meeting_link: newMeetingLink.trim() || undefined,
+    };
+
     try {
       const created = await apiService.createReadingGroup(
         newGroupName.trim(),
         newGroupDesc.trim(),
         user,
         newGroupImage || undefined,
-        newGroupCover || undefined
+        newGroupCover || undefined,
+        scheduleObj
       );
 
       setNewGroupName('');
@@ -152,12 +252,22 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
     if (!editingGroup || !editGroupName.trim() || isSubmitting) return;
 
     setIsSubmitting(true);
+
+    const scheduleObj: GroupMeetingSchedule = {
+      frequency: editFrequency,
+      days_of_week: editFrequency === 'weekly' ? editDaysOfWeek : undefined,
+      meeting_time: editMeetingTime || undefined,
+      specific_dates: editFrequency === 'specific_dates' ? editSpecificDates : undefined,
+      meeting_link: editMeetingLink.trim() || undefined,
+    };
+
     try {
       await apiService.updateReadingGroup(editingGroup.id, {
         name: editGroupName.trim(),
         description: editGroupDesc.trim(),
         image_url: editGroupImage || undefined,
         cover_url: editGroupCover || undefined,
+        meeting_schedule: scheduleObj,
       });
 
       setEditingGroup(null);
@@ -228,7 +338,7 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
               Clubes Privados de Leitura
             </h1>
             <p className="text-xs text-gray-400 font-light mt-1 max-w-xl leading-relaxed">
-              Crie ou participe de grupos de leitura fechados. Adicione imagens de capa, livros exclusivos apenas para o seu grupo e debata no mural.
+              Crie ou participe de grupos de leitura fechados. Defina a agenda de encontros do clube, livros exclusivos e debata no mural.
             </p>
           </div>
 
@@ -279,7 +389,7 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
             </div>
             <h3 className="font-serif-title text-lg font-bold text-white">Você não participa de nenhum clube ainda</h3>
             <p className="text-xs text-gray-400 leading-relaxed font-light">
-              Crie o seu próprio grupo privado com fotos e imagens de capa, convide amigos com um código de convite!
+              Crie o seu próprio grupo privado com fotos, agenda de encontros e convide amigos com um código de convite!
             </p>
             <div className="flex items-center gap-3 mt-2">
               <button
@@ -300,6 +410,8 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {groups.map((grp) => {
               const isOwner = grp.owner_id === user?.id;
+              const scheduleSummary = formatScheduleSummary(grp.meeting_schedule);
+
               return (
                 <div
                   key={grp.id}
@@ -329,13 +441,7 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
                         {isOwner && (
                           <>
                             <button
-                              onClick={() => {
-                                setEditingGroup(grp);
-                                setEditGroupName(grp.name);
-                                setEditGroupDesc(grp.description || '');
-                                setEditGroupImage(grp.image_url || '');
-                                setEditGroupCover(grp.cover_url || '');
-                              }}
+                              onClick={() => openEditModal(grp)}
                               className="p-1.5 rounded-xl bg-black/60 backdrop-blur-md hover:bg-amber-500 hover:text-black text-amber-300 border border-white/10 transition-colors cursor-pointer"
                               title="Editar Clube"
                             >
@@ -367,7 +473,7 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
                     </div>
                   </div>
 
-                  {/* BODY COM LOGO DO GRUPO */}
+                  {/* BODY COM LOGO DO GRUPO & AGENDA */}
                   <div className="p-6 pt-0 flex flex-col justify-between flex-1 gap-4">
                     <div className="flex flex-col gap-3">
                       
@@ -393,6 +499,13 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
                       <p className="text-xs text-gray-400 font-light line-clamp-2 leading-relaxed">
                         {grp.description || 'Sem descrição cadastrada.'}
                       </p>
+
+                      {/* BADGE DE AGENDA / ENCONTROS */}
+                      <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center gap-2 text-xs text-amber-300 font-medium">
+                        <Calendar className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span className="truncate">{scheduleSummary}</span>
+                      </div>
+
                     </div>
 
                     {/* METRICS & ENTER LINK */}
@@ -511,10 +624,132 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
                 </div>
               </div>
 
+              {/* SEÇÃO AGENDA & ENCONTROS EDIT */}
+              <div className="flex flex-col gap-3 p-4 rounded-2xl bg-black/40 border border-white/10">
+                <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4" />
+                  <span>Agenda & Frequência dos Encontros</span>
+                </span>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditFrequency('weekly')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      editFrequency === 'weekly'
+                        ? 'bg-amber-500 text-black border-amber-400'
+                        : 'bg-white/5 text-gray-400 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    📅 Dias da Semana
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditFrequency('specific_dates')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      editFrequency === 'specific_dates'
+                        ? 'bg-amber-500 text-black border-amber-400'
+                        : 'bg-white/5 text-gray-400 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    📆 Datas Específicas
+                  </button>
+                </div>
+
+                {editFrequency === 'weekly' ? (
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[11px] font-semibold text-gray-300">Selecione os dias da semana:</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {WEEKDAYS.map((day) => {
+                        const isSelected = editDaysOfWeek.includes(day);
+                        return (
+                          <button
+                            key={day}
+                            type="button"
+                            onClick={() => toggleEditWeekday(day)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                                : 'bg-black/40 text-gray-400 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            {day.split('-')[0]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[11px] font-semibold text-gray-300">Datas Agendadas:</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="date"
+                        value={editNewDateInput}
+                        onChange={(e) => setEditNewDateInput(e.target.value)}
+                        className="flex-1 bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddEditSpecificDate}
+                        className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl text-xs cursor-pointer hover:bg-amber-400"
+                      >
+                        + Data
+                      </button>
+                    </div>
+
+                    {editSpecificDates.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        {editSpecificDates.map((dateStr) => (
+                          <span
+                            key={dateStr}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-mono flex items-center gap-1.5"
+                          >
+                            <span>{new Date(dateStr + 'T00:00:00').toLocaleDateString('pt-BR')}</span>
+                            <button
+                              type="button"
+                              onClick={() => setEditSpecificDates(editSpecificDates.filter((d) => d !== dateStr))}
+                              className="text-gray-400 hover:text-red-400 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-1">
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[11px] font-semibold text-gray-300">Horário dos Encontros</label>
+                    <input
+                      type="time"
+                      value={editMeetingTime}
+                      onChange={(e) => setEditMeetingTime(e.target.value)}
+                      className="bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-300 font-mono focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[11px] font-semibold text-gray-300">Link Google Meet / Zoom</label>
+                    <input
+                      type="url"
+                      placeholder="https://meet.google.com/..."
+                      value={editMeetingLink}
+                      onChange={(e) => setEditMeetingLink(e.target.value)}
+                      className="bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+              </div>
+
               <button
                 type="submit"
                 disabled={!editGroupName.trim() || isSubmitting}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer mt-2 disabled:opacity-50"
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer mt-2 disabled:opacity-50 shadow-lg"
               >
                 <Save className="w-4 h-4 text-black" />
                 <span>Salvar Alterações</span>
@@ -604,6 +839,128 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
                   onChange={(e) => setNewGroupDesc(e.target.value)}
                   className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-amber-500/50"
                 />
+              </div>
+
+              {/* SEÇÃO DE AGENDAMENTO DOS ENCONTROS */}
+              <div className="flex flex-col gap-3 p-4 rounded-2xl bg-black/40 border border-white/10">
+                <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4" />
+                  <span>Agenda & Frequência dos Encontros</span>
+                </span>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewFrequency('weekly')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      newFrequency === 'weekly'
+                        ? 'bg-amber-500 text-black border-amber-400'
+                        : 'bg-white/5 text-gray-400 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    📅 Dias da Semana
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setNewFrequency('specific_dates')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      newFrequency === 'specific_dates'
+                        ? 'bg-amber-500 text-black border-amber-400'
+                        : 'bg-white/5 text-gray-400 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    📆 Datas Específicas
+                  </button>
+                </div>
+
+                {newFrequency === 'weekly' ? (
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[11px] font-semibold text-gray-300">Selecione os dias da semana:</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {WEEKDAYS.map((day) => {
+                        const isSelected = newDaysOfWeek.includes(day);
+                        return (
+                          <button
+                            key={day}
+                            type="button"
+                            onClick={() => toggleNewWeekday(day)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                                : 'bg-black/40 text-gray-400 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            {day.split('-')[0]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[11px] font-semibold text-gray-300">Datas Agendadas:</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="date"
+                        value={newDateInput}
+                        onChange={(e) => setNewDateInput(e.target.value)}
+                        className="flex-1 bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddNewSpecificDate}
+                        className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl text-xs cursor-pointer hover:bg-amber-400"
+                      >
+                        + Data
+                      </button>
+                    </div>
+
+                    {newSpecificDates.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        {newSpecificDates.map((dateStr) => (
+                          <span
+                            key={dateStr}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-mono flex items-center gap-1.5"
+                          >
+                            <span>{new Date(dateStr + 'T00:00:00').toLocaleDateString('pt-BR')}</span>
+                            <button
+                              type="button"
+                              onClick={() => setNewSpecificDates(newSpecificDates.filter((d) => d !== dateStr))}
+                              className="text-gray-400 hover:text-red-400 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-1">
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[11px] font-semibold text-gray-300">Horário dos Encontros</label>
+                    <input
+                      type="time"
+                      value={newMeetingTime}
+                      onChange={(e) => setNewMeetingTime(e.target.value)}
+                      className="bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-300 font-mono focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[11px] font-semibold text-gray-300">Link Google Meet / Zoom</label>
+                    <input
+                      type="url"
+                      placeholder="https://meet.google.com/..."
+                      value={newMeetingLink}
+                      onChange={(e) => setNewMeetingLink(e.target.value)}
+                      className="bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
               </div>
 
               {/* FOTO E CAPA CREATION INPUTS */}
