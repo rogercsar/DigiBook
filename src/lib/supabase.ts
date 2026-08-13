@@ -701,13 +701,28 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
     localBooks = localBooks.filter((b) => !b.group_id);
   }
 
+  const localMap = new Map<string, Book>();
+  for (const b of localBooks) {
+    if (b.id) localMap.set(b.id, b);
+  }
+
   const bookMap = new Map<string, Book>();
   const seenUrls = new Set<string>();
 
   for (const b of supabaseBooks) {
-    if (!bookMap.has(b.id) && (!b.file_url || !seenUrls.has(b.file_url))) {
-      bookMap.set(b.id, b);
-      if (b.file_url) seenUrls.add(b.file_url);
+    const localMatch = localMap.get(b.id);
+    const mergedBook: Book = {
+      ...b,
+      cover_url: (localMatch?.cover_url && localMatch.cover_url.trim() !== '') ? localMatch.cover_url : b.cover_url,
+      title: (localMatch?.title && localMatch.title.trim() !== '') ? localMatch.title : b.title,
+      author: (localMatch?.author && localMatch.author.trim() !== '') ? localMatch.author : b.author,
+      summary: localMatch?.summary || b.summary,
+      description: localMatch?.description || b.description,
+    };
+
+    if (!bookMap.has(mergedBook.id) && (!mergedBook.file_url || !seenUrls.has(mergedBook.file_url))) {
+      bookMap.set(mergedBook.id, mergedBook);
+      if (mergedBook.file_url) seenUrls.add(mergedBook.file_url);
     }
   }
 
@@ -861,9 +876,20 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
       .select();
 
     if (data && data.length > 0) {
-      return data[0];
+      const mergedResult = { ...updatedBook, ...data[0] };
+      const latestLocal = getLocalStore<Book[]>('books', []);
+      const indexInLatest = latestLocal.findIndex((b) => b.id === id);
+      if (indexInLatest >= 0) {
+        latestLocal[indexInLatest] = mergedResult;
+      } else {
+        latestLocal.unshift(mergedResult);
+      }
+      setLocalStore('books', latestLocal);
+      return mergedResult;
     }
-  } catch {}
+  } catch (err) {
+    console.warn('Erro ao atualizar livro no DB:', err);
+  }
 
   return updatedBook;
 }
