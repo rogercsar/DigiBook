@@ -27,7 +27,7 @@ function setLocalStore<T>(key: string, value: T) {
     let cleanValue = value;
     if (key === 'books' && Array.isArray(value)) {
       cleanValue = value.map((b: any) => {
-        if (b.cover_url && b.cover_url.startsWith('data:image') && b.cover_url.length > 30000) {
+        if (b && b.cover_url && typeof b.cover_url === 'string' && b.cover_url.startsWith('data:image') && b.cover_url.length > 30000) {
           return {
             ...b,
             cover_url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80',
@@ -249,7 +249,7 @@ export async function syncLocalGroupDataToSupabase(): Promise<void> {
     const localDiscussions = getLocalStore<GroupDiscussion[]>('discussions', []);
 
     for (const book of localBooks) {
-      if (!book.id || book.id.startsWith('bk_stg_')) continue;
+      if (!book || !book.id || typeof book.id !== 'string' || book.id.startsWith('bk_stg_')) continue;
       await ensureBookInDb(book);
     }
 
@@ -763,16 +763,19 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
     const { data, error } = await query;
     if (!error && data) {
       supabaseBooks = data.filter(
-        (b) => !b.id.startsWith('bk_stg_') && !/^\d{10,}_/.test(b.title)
+        (b) => b && b.id && typeof b.id === 'string' && !b.id.startsWith('bk_stg_') && !/^\d{10,}_/.test(b.title || '')
       );
     }
   } catch {}
 
   let localBooks = getLocalStore<Book[]>('books', []).filter(
     (b) =>
+      b &&
+      b.id &&
+      typeof b.id === 'string' &&
       !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id) &&
       !b.id.startsWith('bk_stg_') &&
-      !/^\d{10,}_/.test(b.title)
+      !/^\d{10,}_/.test(b.title || '')
   );
 
   if (groupId) {
@@ -1341,7 +1344,7 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
     } catch {}
   }
 
-  if (!group && (cleanCode.startsWith('CLUBE-') || cleanCode.length >= 6)) {
+  if (!group && cleanCode && typeof cleanCode === 'string' && (cleanCode.startsWith('CLUBE-') || cleanCode.length >= 6)) {
     group = {
       id: 'grp_' + cleanCode.toLowerCase().replace(/[^a-z0-9]/g, ''),
       name: 'Clube de Leitura ' + cleanCode,
@@ -1998,9 +2001,9 @@ export async function getDashboardStats(userId: string): Promise<DashboardStats>
 
   const completed = progresses.filter((p) => p.is_completed);
 
-  const booksReadToday = completed.filter((p) => p.last_read_at?.startsWith(todayStr)).length;
-  const booksReadThisWeek = completed.filter((p) => new Date(p.last_read_at) >= oneWeekAgo).length;
-  const booksReadThisMonth = completed.filter((p) => new Date(p.last_read_at) >= oneMonthAgo).length;
+  const booksReadToday = completed.filter((p) => p && p.last_read_at && typeof p.last_read_at === 'string' && p.last_read_at.startsWith(todayStr)).length;
+  const booksReadThisWeek = completed.filter((p) => p && p.last_read_at && new Date(p.last_read_at) >= oneWeekAgo).length;
+  const booksReadThisMonth = completed.filter((p) => p && p.last_read_at && new Date(p.last_read_at) >= oneMonthAgo).length;
 
   let totalUsers = 1;
   try {
