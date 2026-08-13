@@ -73,6 +73,7 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
   const [chatInput, setChatInput] = useState('');
   const [floatingEmojis, setFloatingEmojis] = useState<FloatingEmoji[]>([]);
   const [showMobileChat, setShowMobileChat] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(true);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
 
   // Notes & Highlights State
@@ -390,9 +391,16 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
         return;
       }
 
-      if (e.key === 'Escape' && isZenMode) {
-        setIsZenMode(false);
-        return;
+      if (e.key === 'Escape') {
+        if (selectedTextPopup) {
+          setSelectedTextPopup(null);
+          window.getSelection()?.removeAllRanges();
+          return;
+        }
+        if (isZenMode) {
+          setIsZenMode(false);
+          return;
+        }
       }
 
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
@@ -598,11 +606,28 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
       {selectedTextPopup && (
         <div
           style={{ left: selectedTextPopup.x, top: selectedTextPopup.y }}
-          className="fixed z-[9999] -translate-x-1/2 bg-amber-500 text-black px-3.5 py-2 rounded-2xl font-bold text-xs shadow-2xl flex items-center gap-2 border border-amber-300 animate-scaleUp cursor-pointer hover:scale-105 transition-transform"
-          onClick={() => handleSaveSelectedHighlight(selectedTextPopup.text)}
+          className="fixed z-[9999] -translate-x-1/2 bg-amber-500 text-black px-3.5 py-2 rounded-2xl font-bold text-xs shadow-2xl flex items-center gap-2 border border-amber-300 animate-scaleUp"
         >
-          <Sparkles className="w-4 h-4 text-black fill-black" />
-          <span>📌 Grifar Texto Selecionado</span>
+          <button
+            type="button"
+            onClick={() => handleSaveSelectedHighlight(selectedTextPopup.text)}
+            className="flex items-center gap-1.5 hover:scale-105 transition-transform cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4 text-black fill-black" />
+            <span>📌 Grifar Texto Selecionado</span>
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedTextPopup(null);
+              window.getSelection()?.removeAllRanges();
+            }}
+            className="ml-1 p-1 hover:bg-black/15 rounded-full text-black/70 hover:text-black transition-colors cursor-pointer"
+            title="Remover Seleção (ESC)"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -653,13 +678,22 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
               </button>
             </div>
 
-            {/* Mobile Chat Drawer Toggle */}
+            {/* Chat Toggle Button (Desktop & Mobile) */}
             <button
-              onClick={() => setShowMobileChat(!showMobileChat)}
-              className="lg:hidden p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1 cursor-pointer"
+              onClick={() => {
+                setIsChatOpen(!isChatOpen);
+                setShowMobileChat(!showMobileChat);
+              }}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                isChatOpen
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                  : 'bg-black/40 text-gray-400 border-white/10 hover:text-white'
+              }`}
+              title={isChatOpen ? 'Minimizar Chat do Clube' : 'Abrir Chat do Clube'}
             >
               <MessageSquare className="w-4 h-4 text-amber-400" />
               <span>Chat ({liveMessages.length})</span>
+              {isChatOpen ? <ChevronRight className="w-3.5 h-3.5 text-amber-400" /> : <ChevronLeft className="w-3.5 h-3.5 text-amber-400" />}
             </button>
           </div>
 
@@ -781,9 +815,22 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
 
         </main>
 
+        {/* FLOATING OPEN CHAT BUTTON WHEN MINIMIZED ON DESKTOP */}
+        {!isChatOpen && !isZenMode && (
+          <button
+            onClick={() => setIsChatOpen(true)}
+            className="hidden lg:flex fixed right-5 top-20 z-40 px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs items-center gap-2 shadow-2xl transition-all cursor-pointer animate-fadeIn hover:scale-105"
+            title="Abrir Chat do Clube"
+          >
+            <MessageSquare className="w-4 h-4 text-black" />
+            <span>Abrir Chat ({liveMessages.length})</span>
+            <ChevronLeft className="w-4 h-4 text-black" />
+          </button>
+        )}
+
         {/* RIGHT: PERMANENT LIVE CO-READING & CHAT SIDEBAR (LG SCREENS & TOGGLE MOBILE) */}
         <aside className={`w-full lg:w-96 glass-panel bg-[#0c0e14] border-l border-white/10 p-5 flex flex-col justify-between z-30 shrink-0 transition-all ${
-          showMobileChat ? 'fixed inset-y-0 right-0 z-50 flex' : 'hidden lg:flex'
+          showMobileChat ? 'fixed inset-y-0 right-0 z-50 flex' : isChatOpen ? 'hidden lg:flex' : 'hidden'
         }`}>
           
           <div className="flex flex-col gap-4 overflow-y-auto pr-1">
@@ -798,12 +845,21 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
                 </div>
               </div>
 
-              <button
-                onClick={() => setShowMobileChat(false)}
-                className="lg:hidden p-1.5 rounded-xl text-gray-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setIsChatOpen(false)}
+                  className="hidden lg:flex p-1.5 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  title="Minimizar Chat do Clube"
+                >
+                  <ChevronRight className="w-5 h-5 text-amber-400" />
+                </button>
+                <button
+                  onClick={() => setShowMobileChat(false)}
+                  className="lg:hidden p-1.5 rounded-xl text-gray-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             {/* ACTIVE READERS STRIP */}
