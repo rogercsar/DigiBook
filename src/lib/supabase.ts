@@ -952,10 +952,24 @@ export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promis
     if (newBook.user_id) {
       await ensureProfileInDb(newBook.user_id);
     }
-    const dbPayload = toDbBook(newBook);
+
+    const cleanPayload: Record<string, any> = {
+      id: newBook.id,
+      title: newBook.title,
+      author: newBook.author,
+      category: newBook.category || 'Outros',
+      description: newBook.description || '',
+      summary: newBook.summary || '',
+      cover_url: newBook.cover_url,
+      file_url: newBook.file_url,
+      pages_count: newBook.pages_count || 1,
+      estimated_read_time_min: newBook.estimated_read_time_min || 5,
+      created_at: newBook.created_at,
+    };
+
     const { data, error } = await supabase
       .from('books')
-      .upsert([dbPayload], { onConflict: 'id' })
+      .upsert([cleanPayload], { onConflict: 'id' })
       .select();
 
     if (!error && data && data.length > 0) {
@@ -1001,6 +1015,8 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
     // Step 1: Try updating modified fields on existing DB record first (PATCH)
     const updatePayload = toDbBook(updates);
     delete updatePayload.id; // remove ID from PATCH payload body
+    delete updatePayload.user_id;
+    delete updatePayload.group_id;
 
     if (Object.keys(updatePayload).length > 0) {
       const { data: updateData, error: updateErr } = await supabase
@@ -1023,12 +1039,12 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
       }
     }
 
-    // Step 2: Fallback to full record insertion if book was not yet in DB
+    // Step 2: Fallback to clean record insertion if book was not yet in DB
     if (updatedBook.user_id) {
       await ensureProfileInDb(updatedBook.user_id);
     }
 
-    const fullDbPayload: Record<string, any> = {
+    const cleanPayload: Record<string, any> = {
       id: updatedBook.id,
       title: updatedBook.title || 'Livro Sem Título',
       author: updatedBook.author || 'Autor Desconhecido',
@@ -1042,12 +1058,9 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
       created_at: updatedBook.created_at || new Date().toISOString(),
     };
 
-    if (updatedBook.user_id) fullDbPayload.user_id = updatedBook.user_id;
-    if (updatedBook.group_id) fullDbPayload.group_id = updatedBook.group_id;
-
     const { data: upsertData, error: upsertErr } = await supabase
       .from('books')
-      .upsert([fullDbPayload], { onConflict: 'id' })
+      .upsert([cleanPayload], { onConflict: 'id' })
       .select();
 
     if (!upsertErr && upsertData && upsertData.length > 0) {
