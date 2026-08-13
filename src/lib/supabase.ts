@@ -855,11 +855,21 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
     }
   }
 
-  if (bookMap.size === 0 && !groupId) {
+  const DEFAULT_COVER = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
+
+  if (!groupId) {
     for (const b of INITIAL_REAL_BOOKS) {
-      bookMap.set(b.id, b);
+      if (!bookMap.has(b.id)) {
+        const localMatch = localMap.get(b.id);
+        bookMap.set(b.id, {
+          ...b,
+          cover_url: (localMatch?.cover_url && localMatch.cover_url.trim() !== '') ? localMatch.cover_url : b.cover_url,
+          title: (localMatch?.title && localMatch.title.trim() !== '') ? localMatch.title : b.title,
+          author: (localMatch?.author && localMatch.author.trim() !== '') ? localMatch.author : b.author,
+          summary: localMatch?.summary || b.summary,
+        });
+      }
     }
-    setLocalStore('books', INITIAL_REAL_BOOKS);
   }
 
   const resultBooks = await Promise.all(
@@ -867,6 +877,7 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
       const { avg, count } = await getBookRatingSummary(b.id);
       return {
         ...b,
+        cover_url: (b.cover_url && b.cover_url.trim() !== '') ? b.cover_url : DEFAULT_COVER,
         average_rating: avg,
         total_reviews: count,
       };
@@ -903,9 +914,11 @@ export async function getBookById(id: string): Promise<Book | null> {
 }
 
 export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promise<Book> {
+  const DEFAULT_COVER = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
   const newBook: Book = {
     id: 'bk_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
     ...bookData,
+    cover_url: (bookData.cover_url && bookData.cover_url.trim() !== '') ? bookData.cover_url : DEFAULT_COVER,
     is_public: !bookData.group_id,
     created_at: new Date().toISOString(),
   };
@@ -920,6 +933,9 @@ export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promis
   }
 
   try {
+    if (newBook.user_id) {
+      await ensureProfileInDb(newBook.user_id);
+    }
     const dbPayload = toDbBook(newBook);
     const { data, error } = await supabase
       .from('books')
@@ -929,12 +945,15 @@ export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promis
     if (!error && data && data.length > 0) {
       return data[0];
     }
-  } catch {}
+  } catch (err) {
+    console.warn('Erro ao salvar livro no DB:', err);
+  }
 
   return newBook;
 }
 
 export async function updateBook(id: string, updates: Partial<Book>): Promise<Book> {
+  const DEFAULT_COVER = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
   const localBooks = getLocalStore<Book[]>('books', []);
   const idx = localBooks.findIndex((b) => b.id === id);
   let updatedBook: Book;
@@ -949,11 +968,18 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
     setLocalStore('books', [updatedBook, ...localBooks]);
   }
 
+  if (!updatedBook.cover_url || updatedBook.cover_url.trim() === '') {
+    updatedBook.cover_url = DEFAULT_COVER;
+  }
+
   if (updates.category) {
     await addCategory(updates.category);
   }
 
   try {
+    if (updatedBook.user_id) {
+      await ensureProfileInDb(updatedBook.user_id);
+    }
     const dbPayload = toDbBook(updatedBook);
     const { data, error } = await supabase
       .from('books')

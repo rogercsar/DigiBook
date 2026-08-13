@@ -137,37 +137,12 @@ export const BookCard: React.FC<BookCardProps> = ({ book, user = null, onBookDel
         
         {/* COVER & HEADER */}
         <div className="relative h-56 w-full overflow-hidden bg-gradient-to-t from-[#131722] to-black/60 flex items-center justify-center">
-          {!imgError && currentBook.cover_url ? (
-            <img
-              src={currentBook.cover_url}
-              alt={currentBook.title}
-              onError={() => setImgError(true)}
-              className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 opacity-90 group-hover:opacity-100"
-            />
-          ) : (
-            <div className="w-full h-full p-5 bg-gradient-to-br from-amber-950/40 via-[#181d2a] to-[#0c0e14] border-b border-amber-500/20 flex flex-col justify-between items-start text-left relative overflow-hidden group-hover:scale-105 transition-transform duration-500">
-              <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent pointer-events-none" />
-              
-              <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center justify-center shadow-md">
-                <BookOpen className="w-5 h-5" />
-              </div>
-
-              <div className="flex flex-col gap-1.5 z-10 my-auto">
-                <h4 className="font-serif-title text-base font-bold text-white line-clamp-2 leading-snug tracking-tight group-hover:text-amber-300 transition-colors">
-                  {currentBook.title}
-                </h4>
-                <span className="text-[11px] text-gray-300 font-medium">por {currentBook.author}</span>
-              </div>
-
-              <div className="w-full pt-2 border-t border-white/10 flex items-center justify-between text-[10px] text-amber-400 font-mono z-10">
-                <span className="flex items-center gap-1 font-bold">
-                  <BookOpen className="w-3 h-3 text-amber-400" />
-                  DiBook PDF
-                </span>
-                <span>{currentBook.pages_count || 1} pág</span>
-              </div>
-            </div>
-          )}
+          <img
+            src={(!imgError && currentBook.cover_url && currentBook.cover_url.trim() !== '') ? currentBook.cover_url : 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80'}
+            alt={currentBook.title}
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 opacity-90 group-hover:opacity-100"
+          />
 
           <div className="absolute inset-0 bg-gradient-to-t from-[#131722] via-[#131722]/30 to-transparent pointer-events-none" />
 
