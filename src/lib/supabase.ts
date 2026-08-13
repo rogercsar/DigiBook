@@ -969,7 +969,7 @@ export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promis
 
     const { data, error } = await supabase
       .from('books')
-      .upsert([cleanPayload], { onConflict: 'id' })
+      .upsert([cleanPayload])
       .select();
 
     if (!error && data && data.length > 0) {
@@ -1060,7 +1060,7 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
 
     const { data: upsertData, error: upsertErr } = await supabase
       .from('books')
-      .upsert([cleanPayload], { onConflict: 'id' })
+      .upsert([cleanPayload])
       .select();
 
     if (!upsertErr && upsertData && upsertData.length > 0) {
