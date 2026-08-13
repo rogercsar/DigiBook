@@ -22,6 +22,9 @@ function getLocalStore<T>(key: string, initial: T): T {
   }
 }
 
+export const DEFAULT_GROUP_COVER = 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80';
+export const DEFAULT_GROUP_IMAGE = 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80';
+
 function setLocalStore<T>(key: string, value: T) {
   try {
     let cleanValue = value;
@@ -1227,6 +1230,8 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
       const groupBooks = await getBooks(g.id);
       return {
         ...g,
+        cover_url: g.cover_url && g.cover_url.trim() !== '' ? g.cover_url : DEFAULT_GROUP_COVER,
+        image_url: g.image_url && g.image_url.trim() !== '' ? g.image_url : DEFAULT_GROUP_IMAGE,
         members_count: members.length,
         books_count: groupBooks.length,
       };
@@ -1238,6 +1243,7 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
 
 export async function getReadingGroupById(groupId: string): Promise<ReadingGroup | null> {
   const targetId = groupId.trim().toLowerCase();
+  let found: ReadingGroup | null = null;
 
   try {
     const { data } = await supabase
@@ -1245,12 +1251,22 @@ export async function getReadingGroupById(groupId: string): Promise<ReadingGroup
       .select('*')
       .eq('id', groupId)
       .single();
-    if (data) return data;
+    if (data) found = data;
   } catch {}
 
-  const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
-  const localMatch = localGroups.find((g) => g.id && g.id.trim().toLowerCase() === targetId);
-  return localMatch || null;
+  if (!found) {
+    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+    const localMatch = localGroups.find((g) => g.id && g.id.trim().toLowerCase() === targetId);
+    if (localMatch) found = localMatch;
+  }
+
+  if (!found) return null;
+
+  return {
+    ...found,
+    cover_url: found.cover_url && found.cover_url.trim() !== '' ? found.cover_url : DEFAULT_GROUP_COVER,
+    image_url: found.image_url && found.image_url.trim() !== '' ? found.image_url : DEFAULT_GROUP_IMAGE,
+  };
 }
 
 async function saveGroupMemberToDb(member: GroupMember, groupObj?: ReadingGroup): Promise<void> {
@@ -1296,6 +1312,9 @@ export async function createReadingGroup(
   const inviteCode = 'CLUBE-' + Math.random().toString(36).substring(2, 8).toUpperCase();
   const groupId = 'grp_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
 
+  const finalCoverUrl = coverUrl && coverUrl.trim() !== '' ? coverUrl : DEFAULT_GROUP_COVER;
+  const finalImageUrl = imageUrl && imageUrl.trim() !== '' ? imageUrl : DEFAULT_GROUP_IMAGE;
+
   const newGroup: ReadingGroup = {
     id: groupId,
     name,
@@ -1304,8 +1323,8 @@ export async function createReadingGroup(
     owner_name: owner.full_name,
     invite_code: inviteCode,
     is_private: true,
-    image_url: imageUrl,
-    cover_url: coverUrl,
+    image_url: finalImageUrl,
+    cover_url: finalCoverUrl,
     meeting_schedule: meetingSchedule,
     created_at: new Date().toISOString(),
   };

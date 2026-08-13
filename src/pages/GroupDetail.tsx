@@ -439,11 +439,14 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
       {/* HERO BANNER & HEADER */}
       <div className="relative rounded-3xl glass-panel bg-[#131722] border border-white/10 overflow-hidden shadow-2xl">
         <div className="h-48 sm:h-64 w-full relative">
-          {group.cover_url ? (
-            <img src={group.cover_url} alt={group.name} className="w-full h-full object-cover" />
-          ) : (
-            <div className="w-full h-full bg-gradient-to-r from-amber-500/20 via-[#131722] to-indigo-500/30" />
-          )}
+          <img
+            src={group.cover_url || 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80'}
+            alt={group.name}
+            className="w-full h-full object-cover"
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80';
+            }}
+          />
           <div className="absolute inset-0 bg-gradient-to-t from-[#131722] via-[#131722]/50 to-transparent" />
 
           {/* TOP FLOATING BADGES */}
@@ -486,17 +489,14 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
         {/* HERO DETAILS OVERLAPPING BANNER */}
         <div className="p-6 sm:p-8 pt-0 relative z-10 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6 -mt-16 sm:-mt-20">
           <div className="flex flex-col sm:flex-row items-start sm:items-end gap-5">
-            {group.image_url ? (
-              <img
-                src={group.image_url}
-                alt={group.name}
-                className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-cover border-4 border-[#131722] shadow-2xl bg-[#131722] shrink-0"
-              />
-            ) : (
-              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-[#1e2330] border-4 border-[#131722] flex items-center justify-center text-amber-400 shadow-2xl shrink-0">
-                <Users className="w-12 h-12" />
-              </div>
-            )}
+            <img
+              src={group.image_url || 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80'}
+              alt={group.name}
+              className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-cover border-4 border-[#131722] shadow-2xl bg-[#131722] shrink-0"
+              onError={(e) => {
+                (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80';
+              }}
+            />
 
             <div className="flex flex-col gap-1 text-left">
               <span className="text-xs text-amber-400 font-mono">

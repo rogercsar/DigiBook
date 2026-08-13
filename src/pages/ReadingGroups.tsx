@@ -419,15 +419,14 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
                 >
                   {/* BANNER DE CAPA DO CLUBE */}
                   <div className="h-32 w-full relative overflow-hidden bg-gradient-to-r from-amber-500/20 via-indigo-500/20 to-amber-500/20">
-                    {grp.cover_url ? (
-                      <img
-                        src={grp.cover_url}
-                        alt={grp.name}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-gradient-to-tr from-amber-500/20 via-[#131722] to-indigo-500/30" />
-                    )}
+                    <img
+                      src={grp.cover_url || 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80'}
+                      alt={grp.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80';
+                      }}
+                    />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#131722] via-[#131722]/40 to-transparent" />
 
                     {/* TOP BADGE & ACTIONS */}
@@ -479,17 +478,14 @@ export const ReadingGroups: React.FC<ReadingGroupsProps> = ({ user }) => {
                       
                       {/* FOTO DO CLUBE */}
                       <div className="-mt-9 mb-1 relative z-10">
-                        {grp.image_url ? (
-                          <img
-                            src={grp.image_url}
-                            alt={grp.name}
-                            className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-500/40 shadow-xl bg-[#131722]"
-                          />
-                        ) : (
-                          <div className="w-16 h-16 rounded-2xl bg-[#131722] border-2 border-amber-500/40 flex items-center justify-center shadow-xl">
-                            <Users className="w-8 h-8 text-amber-400" />
-                          </div>
-                        )}
+                        <img
+                          src={grp.image_url || 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80'}
+                          alt={grp.name}
+                          className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-500/40 shadow-xl bg-[#131722]"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80';
+                          }}
+                        />
                       </div>
 
                       <h3 className="font-serif-title text-xl font-bold text-white group-hover:text-amber-300 transition-colors line-clamp-1">

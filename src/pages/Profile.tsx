@@ -430,33 +430,56 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
             {myGroups.map((group) => (
               <div
                 key={group.id}
-                className="p-4 rounded-2xl bg-black/40 border border-white/10 hover:border-amber-500/30 transition-all flex flex-col justify-between gap-3"
+                className="rounded-2xl bg-black/40 border border-white/10 hover:border-amber-500/30 transition-all flex flex-col justify-between overflow-hidden group/card"
               >
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-serif-title font-bold text-sm text-white line-clamp-1">
-                      {group.name}
-                    </h4>
-                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold shrink-0">
-                      {group.members_count || 1} membro(s)
-                    </span>
-                  </div>
-                  <p className="text-xs text-gray-400 line-clamp-2 font-light">
-                    {group.description || 'Sem descrição.'}
-                  </p>
+                <div className="h-20 w-full relative overflow-hidden bg-gradient-to-r from-amber-500/20 to-indigo-500/20">
+                  <img
+                    src={group.cover_url || 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80'}
+                    alt={group.name}
+                    className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-500"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80';
+                    }}
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-white/5">
-                  <span className="text-[10px] text-gray-500 font-mono">
-                    Código: {group.invite_code}
-                  </span>
-                  <Link
-                    to={`/groups/${group.id}`}
-                    className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500 hover:text-black text-amber-300 text-xs font-bold transition-all flex items-center gap-1"
-                  >
-                    <span>Entrar no Clube</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </Link>
+                <div className="p-4 pt-0 flex flex-col justify-between flex-1 gap-3">
+                  <div className="flex flex-col gap-1 -mt-5 relative z-10">
+                    <div className="flex items-center justify-between gap-2">
+                      <img
+                        src={group.image_url || 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80'}
+                        alt={group.name}
+                        className="w-10 h-10 rounded-xl object-cover border-2 border-amber-500/40 bg-[#131722] shadow-md"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80';
+                        }}
+                      />
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold shrink-0">
+                        {group.members_count || 1} membro(s)
+                      </span>
+                    </div>
+
+                    <h4 className="font-serif-title font-bold text-sm text-white line-clamp-1 mt-1">
+                      {group.name}
+                    </h4>
+                    <p className="text-xs text-gray-400 line-clamp-2 font-light">
+                      {group.description || 'Sem descrição.'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-white/5">
+                    <span className="text-[10px] text-gray-500 font-mono">
+                      Código: {group.invite_code}
+                    </span>
+                    <Link
+                      to={`/groups/${group.id}`}
+                      className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500 hover:text-black text-amber-300 text-xs font-bold transition-all flex items-center gap-1"
+                    >
+                      <span>Entrar no Clube</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
                 </div>
               </div>
             ))}
