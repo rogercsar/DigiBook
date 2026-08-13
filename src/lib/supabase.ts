@@ -751,6 +751,8 @@ export async function removeBookFromGroup(groupId: string, bookId: string): Prom
 
 // BOOKS
 export async function getBooks(groupId?: string): Promise<Book[]> {
+  const deletedIds = new Set(getLocalStore<string[]>('deleted_book_ids', []));
+
   let supabaseBooks: Book[] = [];
   try {
     let query = supabase.from('books').select('*').order('created_at', { ascending: false });
@@ -763,7 +765,7 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
     const { data, error } = await query;
     if (!error && data) {
       supabaseBooks = data.filter(
-        (b) => b && b.id && typeof b.id === 'string' && !b.id.startsWith('bk_stg_') && !/^\d{10,}_/.test(b.title || '')
+        (b) => b && b.id && typeof b.id === 'string' && !deletedIds.has(b.id) && !b.id.startsWith('bk_stg_') && !/^\d{10,}_/.test(b.title || '')
       );
     }
   } catch {}
@@ -773,6 +775,7 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
       b &&
       b.id &&
       typeof b.id === 'string' &&
+      !deletedIds.has(b.id) &&
       !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id) &&
       !b.id.startsWith('bk_stg_') &&
       !/^\d{10,}_/.test(b.title || '')
@@ -786,13 +789,14 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
 
   const localMap = new Map<string, Book>();
   for (const b of localBooks) {
-    if (b.id) localMap.set(b.id, b);
+    if (b.id && !deletedIds.has(b.id)) localMap.set(b.id, b);
   }
 
   const bookMap = new Map<string, Book>();
   const seenUrls = new Set<string>();
 
   for (const b of supabaseBooks) {
+    if (deletedIds.has(b.id)) continue;
     const localMatch = localMap.get(b.id);
     const mergedBook: Book = {
       ...b,
@@ -810,6 +814,7 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
   }
 
   for (const b of localBooks) {
+    if (deletedIds.has(b.id)) continue;
     if (!bookMap.has(b.id) && (!b.file_url || !seenUrls.has(b.file_url))) {
       bookMap.set(b.id, b);
       if (b.file_url) seenUrls.add(b.file_url);
@@ -825,13 +830,13 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
         .select('book_id')
         .eq('group_id', groupId);
       if (groupBooksData) {
-        linkedBookIds = groupBooksData.map((gb) => gb.book_id);
+        linkedBookIds = groupBooksData.map((gb) => gb.book_id).filter((id) => !deletedIds.has(id));
       }
     } catch {}
 
-    const localGroupBooks = getLocalStore<any[]>('group_books', []).filter((gb) => gb.group_id === groupId);
+    const localGroupBooks = getLocalStore<any[]>('group_books', []).filter((gb) => gb.group_id === groupId && !deletedIds.has(gb.book_id));
     for (const lgb of localGroupBooks) {
-      if (!linkedBookIds.includes(lgb.book_id)) linkedBookIds.push(lgb.book_id);
+      if (!linkedBookIds.includes(lgb.book_id) && !deletedIds.has(lgb.book_id)) linkedBookIds.push(lgb.book_id);
     }
 
     if (linkedBookIds.length > 0) {
@@ -842,7 +847,7 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
           .in('id', linkedBookIds);
         if (linkedData) {
           for (const b of linkedData) {
-            if (!bookMap.has(b.id)) {
+            if (!deletedIds.has(b.id) && !bookMap.has(b.id)) {
               bookMap.set(b.id, b);
             }
           }
@@ -851,14 +856,13 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
 
       const allLocal = getLocalStore<Book[]>('books', []);
       for (const b of allLocal) {
-        if (linkedBookIds.includes(b.id) && !bookMap.has(b.id)) {
+        if (!deletedIds.has(b.id) && linkedBookIds.includes(b.id) && !bookMap.has(b.id)) {
           bookMap.set(b.id, b);
         }
       }
     }
   }
 
-  const deletedIds = new Set(getLocalStore<string[]>('deleted_book_ids', []));
   const DEFAULT_COVER = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
 
   if (!groupId) {
@@ -895,12 +899,15 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
 }
 
 export async function getBookById(id: string): Promise<Book | null> {
+  const deletedIds = new Set(getLocalStore<string[]>('deleted_book_ids', []));
+  if (deletedIds.has(id)) return null;
+
   const books = getLocalStore<Book[]>('books', []);
   const found = books.find((b) => b.id === id);
 
   try {
     const { data } = await supabase.from('books').select('*').eq('id', id).maybeSingle();
-    if (data) {
+    if (data && !deletedIds.has(data.id)) {
       const { avg, count } = await getBookRatingSummary(id);
       return {
         ...data,
@@ -911,7 +918,7 @@ export async function getBookById(id: string): Promise<Book | null> {
     }
   } catch {}
 
-  if (found) {
+  if (found && !deletedIds.has(found.id)) {
     const { avg, count } = await getBookRatingSummary(id);
     return { ...found, average_rating: avg, total_reviews: count };
   }
@@ -991,8 +998,10 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
   }
 
   try {
-    // Step 1: Try updating modified fields on existing DB record first
+    // Step 1: Try updating modified fields on existing DB record first (PATCH)
     const updatePayload = toDbBook(updates);
+    delete updatePayload.id; // remove ID from PATCH payload body
+
     if (Object.keys(updatePayload).length > 0) {
       const { data: updateData, error: updateErr } = await supabase
         .from('books')
@@ -1014,11 +1023,28 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
       }
     }
 
-    // Step 2: Fallback to full upsert if book was not yet in DB
+    // Step 2: Fallback to full record insertion if book was not yet in DB
     if (updatedBook.user_id) {
       await ensureProfileInDb(updatedBook.user_id);
     }
-    const fullDbPayload = toDbBook(updatedBook);
+
+    const fullDbPayload: Record<string, any> = {
+      id: updatedBook.id,
+      title: updatedBook.title || 'Livro Sem Título',
+      author: updatedBook.author || 'Autor Desconhecido',
+      category: updatedBook.category || 'Outros',
+      description: updatedBook.description || '',
+      summary: updatedBook.summary || '',
+      cover_url: updatedBook.cover_url || DEFAULT_COVER,
+      file_url: updatedBook.file_url || DEFAULT_FILE,
+      pages_count: updatedBook.pages_count || 1,
+      estimated_read_time_min: updatedBook.estimated_read_time_min || 5,
+      created_at: updatedBook.created_at || new Date().toISOString(),
+    };
+
+    if (updatedBook.user_id) fullDbPayload.user_id = updatedBook.user_id;
+    if (updatedBook.group_id) fullDbPayload.group_id = updatedBook.group_id;
+
     const { data: upsertData, error: upsertErr } = await supabase
       .from('books')
       .upsert([fullDbPayload], { onConflict: 'id' })
