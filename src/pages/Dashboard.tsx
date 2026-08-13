@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Clock, Sparkles, TrendingUp, BookCheck, ArrowRight, Play, Flame, Users } from 'lucide-react';
+import { BookOpen, Clock, Sparkles, TrendingUp, BookCheck, ArrowRight, Play, Flame, Users, Target, CheckCircle, ChevronRight } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { StatCard } from '../components/StatCard';
 import { BookCard } from '../components/BookCard';
-import type { Book, DashboardStats, UserProfile } from '../types';
+import type { Book, DashboardStats, UserProfile, ReadingGoal } from '../types';
 import { apiService } from '../lib/supabase';
 
 interface DashboardProps {
@@ -14,14 +14,16 @@ interface DashboardProps {
 export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
+  const [goals, setGoals] = useState<ReadingGoal[]>([]);
 
   useEffect(() => {
     async function loadData() {
       if (!user) return;
       try {
-        const [dashStats, bookList] = await Promise.all([
+        const [dashStats, bookList, goalList] = await Promise.all([
           apiService.getDashboardStats(user.id),
           apiService.getBooks(),
+          apiService.getReadingGoals(user.id),
         ]);
 
         const booksWithProgress = await Promise.all(
@@ -33,6 +35,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
 
         setStats(dashStats);
         setBooks(booksWithProgress);
+        setGoals(goalList);
       } catch (err) {
         console.error('Error loading dashboard stats:', err);
       }
@@ -232,6 +235,107 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
           )}
         </div>
 
+      </div>
+
+      {/* READING GOALS PROGRESS SECTION */}
+      <div className="p-6 sm:p-8 rounded-3xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-6">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2">
+            <Target className="w-5 h-5 text-amber-400" />
+            <div>
+              <h2 className="font-serif-title text-xl font-bold text-white">
+                Metas de Leitura & Progresso
+              </h2>
+              <p className="text-xs text-gray-400 font-light">
+                Acompanhe o cumprimento dos seus objetivos diários e mensais.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/goals"
+            className="text-xs font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1 transition-colors"
+          >
+            <span>Gerenciar Metas</span>
+            <ChevronRight className="w-4 h-4" />
+          </Link>
+        </div>
+
+        {goals.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-black/30 border border-white/5 text-center flex flex-col items-center gap-3">
+            <Target className="w-8 h-8 text-gray-500" />
+            <p className="text-xs text-gray-300 font-medium">
+              Você ainda não possui metas de leitura ativas.
+            </p>
+            <Link
+              to="/goals"
+              className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500 hover:text-black text-amber-300 text-xs font-bold transition-all border border-amber-500/30"
+            >
+              Definir Nova Meta de Leitura
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            {goals.map((goal) => {
+              const current =
+                goal.target_type === 'books'
+                  ? stats?.booksReadThisMonth || 0
+                  : stats?.totalReadingTimeMinutes || 0;
+              const target = goal.target_value || 1;
+              const pct = Math.min(100, Math.round((current / target) * 100));
+              const isCompleted = goal.is_completed || current >= target;
+
+              return (
+                <div
+                  key={goal.id}
+                  className="p-4 rounded-2xl bg-black/40 border border-white/10 flex flex-col justify-between gap-3"
+                >
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                        {goal.timeframe === 'daily'
+                          ? 'Meta Diária'
+                          : goal.timeframe === 'weekly'
+                          ? 'Meta Semanal'
+                          : 'Meta Mensal'}
+                      </span>
+                      {isCompleted && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1">
+                          <CheckCircle className="w-3 h-3 text-emerald-400" />
+                          Concluída
+                        </span>
+                      )}
+                    </div>
+
+                    <h4 className="font-serif-title font-bold text-sm text-white line-clamp-1">
+                      {goal.title || (goal.target_type === 'books' ? `Ler ${target} livros` : `Ler ${target} minutos`)}
+                    </h4>
+
+                    <div className="flex items-center justify-between text-xs text-gray-400 font-mono mt-1">
+                      <span>Progresso:</span>
+                      <span className="text-amber-300 font-bold">
+                        {current} / {target} {goal.target_type === 'books' ? 'obras' : 'min'}
+                      </span>
+                    </div>
+
+                    {/* Progress Bar */}
+                    <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden mt-1">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          isCompleted ? 'bg-emerald-400' : 'bg-gradient-to-r from-amber-500 to-amber-400'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <span className="text-[10px] text-gray-500 text-right font-mono">
+                    {pct}% atingido
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* RECENT BOOKS GRID */}

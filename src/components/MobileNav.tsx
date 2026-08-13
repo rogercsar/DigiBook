@@ -1,15 +1,15 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, BookOpen, Target, Users, Upload, Bot, User } from 'lucide-react';
+import { LayoutDashboard, BookOpen, Target, Users, Upload, User, BarChart3 } from 'lucide-react';
 
 export const MobileNav: React.FC = () => {
   const items = [
     { to: '/dashboard', label: 'Inicio', icon: LayoutDashboard },
+    { to: '/reports', label: 'Relatórios', icon: BarChart3 },
     { to: '/books', label: 'Livros', icon: BookOpen },
     { to: '/groups', label: 'Clubes', icon: Users },
     { to: '/goals', label: 'Metas', icon: Target },
     { to: '/upload', label: 'Upload', icon: Upload, isHighlight: true },
-    { to: '/chat', label: 'Chat IA', icon: Bot },
     { to: '/profile', label: 'Perfil', icon: User },
   ];
 

@@ -16,6 +16,7 @@ import { Reader } from './pages/Reader';
 import { GroupReader } from './pages/GroupReader';
 import { AIChat } from './pages/AIChat';
 import { Profile } from './pages/Profile';
+import { Reports } from './pages/Reports';
 import type { UserProfile } from './types';
 import { apiService } from './lib/supabase';
 
@@ -128,6 +129,7 @@ export default function App() {
                       <Route path="/groups/:id" element={<GroupDetail user={user} />} />
                       <Route path="/upload" element={<UploadBook user={user} />} />
                       <Route path="/goals" element={<ReadingGoals user={user} />} />
+                      <Route path="/reports" element={<Reports user={user} />} />
                       <Route path="/chat" element={<AIChat user={user} />} />
                       <Route
                         path="/profile"
