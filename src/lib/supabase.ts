@@ -1221,8 +1221,40 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
   const filteredLocal = localGroups.filter((g) => g.owner_id === userId || localGroupIds.has(g.id));
 
   const groupMap = new Map<string, ReadingGroup>();
-  for (const g of filteredLocal) groupMap.set(g.id, g);
-  for (const g of dbGroups) groupMap.set(g.id, g);
+  for (const g of filteredLocal) {
+    groupMap.set(g.id, g);
+  }
+
+  for (const dbG of dbGroups) {
+    const localG = groupMap.get(dbG.id);
+
+    const mergedCover =
+      dbG.cover_url && dbG.cover_url.trim() !== ''
+        ? dbG.cover_url
+        : localG?.cover_url && localG.cover_url.trim() !== ''
+        ? localG.cover_url
+        : DEFAULT_GROUP_COVER;
+
+    const mergedImage =
+      dbG.image_url && dbG.image_url.trim() !== ''
+        ? dbG.image_url
+        : localG?.image_url && localG.image_url.trim() !== ''
+        ? localG.image_url
+        : DEFAULT_GROUP_IMAGE;
+
+    const mergedGroup: ReadingGroup = {
+      ...(localG || {}),
+      ...dbG,
+      cover_url: mergedCover,
+      image_url: mergedImage,
+    };
+
+    groupMap.set(dbG.id, mergedGroup);
+
+    if (!dbG.cover_url && localG?.cover_url) {
+      ensureGroupInDb(mergedGroup).catch(() => {});
+    }
+  }
 
   const resultGroups = await Promise.all(
     Array.from(groupMap.values()).map(async (g) => {
@@ -1243,7 +1275,7 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
 
 export async function getReadingGroupById(groupId: string): Promise<ReadingGroup | null> {
   const targetId = groupId.trim().toLowerCase();
-  let found: ReadingGroup | null = null;
+  let dbMatch: ReadingGroup | null = null;
 
   try {
     const { data } = await supabase
@@ -1251,22 +1283,36 @@ export async function getReadingGroupById(groupId: string): Promise<ReadingGroup
       .select('*')
       .eq('id', groupId)
       .single();
-    if (data) found = data;
+    if (data) dbMatch = data;
   } catch {}
 
-  if (!found) {
-    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
-    const localMatch = localGroups.find((g) => g.id && g.id.trim().toLowerCase() === targetId);
-    if (localMatch) found = localMatch;
-  }
+  const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+  const localMatch = localGroups.find((g) => g.id && g.id.trim().toLowerCase() === targetId);
 
-  if (!found) return null;
+  if (!dbMatch && !localMatch) return null;
 
-  return {
-    ...found,
-    cover_url: found.cover_url && found.cover_url.trim() !== '' ? found.cover_url : DEFAULT_GROUP_COVER,
-    image_url: found.image_url && found.image_url.trim() !== '' ? found.image_url : DEFAULT_GROUP_IMAGE,
-  };
+  const coverUrl =
+    dbMatch?.cover_url && dbMatch.cover_url.trim() !== ''
+      ? dbMatch.cover_url
+      : localMatch?.cover_url && localMatch.cover_url.trim() !== ''
+      ? localMatch.cover_url
+      : DEFAULT_GROUP_COVER;
+
+  const imageUrl =
+    dbMatch?.image_url && dbMatch.image_url.trim() !== ''
+      ? dbMatch.image_url
+      : localMatch?.image_url && localMatch.image_url.trim() !== ''
+      ? localMatch.image_url
+      : DEFAULT_GROUP_IMAGE;
+
+  const merged = {
+    ...(localMatch || {}),
+    ...(dbMatch || {}),
+    cover_url: coverUrl,
+    image_url: imageUrl,
+  } as ReadingGroup;
+
+  return merged;
 }
 
 async function saveGroupMemberToDb(member: GroupMember, groupObj?: ReadingGroup): Promise<void> {
@@ -1469,11 +1515,12 @@ export async function updateReadingGroup(groupId: string, updates: Partial<Readi
     setLocalStore('groups', localGroups);
   } else {
     updated = { id: groupId, ...updates } as ReadingGroup;
+    setLocalStore('groups', [updated, ...localGroups]);
   }
 
   try {
-    const dbPayload = toDbReadingGroup(updates);
-    await supabase.from('reading_groups').update(dbPayload).eq('id', groupId);
+    const dbPayload = toDbReadingGroup(updated);
+    await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
   } catch (err) {
     console.warn('Erro ao atualizar grupo no Supabase:', err);
   }
