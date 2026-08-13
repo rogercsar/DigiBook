@@ -649,7 +649,7 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
 
                   <div className="flex items-center gap-2">
                     <Link
-                      to={`/read/${b.id}`}
+                      to={`/groups/${group.id}/read/${b.id}`}
                       className="w-full py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500 hover:text-black text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
                     >
                       <BookOpen className="w-4 h-4" />
