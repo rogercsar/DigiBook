@@ -5,10 +5,10 @@ import { LayoutDashboard, BookOpen, Target, Users, Upload, User, BarChart3 } fro
 export const MobileNav: React.FC = () => {
   const items = [
     { to: '/dashboard', label: 'Inicio', icon: LayoutDashboard },
-    { to: '/reports', label: 'Relatórios', icon: BarChart3 },
     { to: '/books', label: 'Livros', icon: BookOpen },
     { to: '/groups', label: 'Clubes', icon: Users },
     { to: '/goals', label: 'Metas', icon: Target },
+    { to: '/reports', label: 'Relatórios', icon: BarChart3 },
     { to: '/upload', label: 'Upload', icon: Upload, isHighlight: true },
     { to: '/profile', label: 'Perfil', icon: User },
   ];
