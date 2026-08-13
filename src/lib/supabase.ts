@@ -984,7 +984,6 @@ export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promis
 
 export async function updateBook(id: string, updates: Partial<Book>): Promise<Book> {
   const DEFAULT_COVER = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
-  const DEFAULT_FILE = 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf';
 
   const localBooks = getLocalStore<Book[]>('books', []);
   const idx = localBooks.findIndex((b) => b.id === id);
@@ -1003,29 +1002,25 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
   if (!updatedBook.cover_url || updatedBook.cover_url.trim() === '') {
     updatedBook.cover_url = DEFAULT_COVER;
   }
-  if (!updatedBook.file_url || updatedBook.file_url.trim() === '') {
-    updatedBook.file_url = DEFAULT_FILE;
-  }
 
   if (updates.category) {
     await addCategory(updates.category);
   }
 
   try {
-    // Step 1: Try updating modified fields on existing DB record first (PATCH)
     const updatePayload = toDbBook(updates);
-    delete updatePayload.id; // remove ID from PATCH payload body
+    delete updatePayload.id;
     delete updatePayload.user_id;
     delete updatePayload.group_id;
 
     if (Object.keys(updatePayload).length > 0) {
-      const { data: updateData, error: updateErr } = await supabase
+      const { data: updateData } = await supabase
         .from('books')
         .update(updatePayload)
         .eq('id', id)
         .select();
 
-      if (!updateErr && updateData && updateData.length > 0) {
+      if (updateData && updateData.length > 0) {
         const mergedResult = { ...updatedBook, ...updateData[0] };
         const latestLocal = getLocalStore<Book[]>('books', []);
         const indexInLatest = latestLocal.findIndex((b) => b.id === id);
@@ -1038,45 +1033,8 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
         return mergedResult;
       }
     }
-
-    // Step 2: Fallback to clean record insertion if book was not yet in DB
-    if (updatedBook.user_id) {
-      await ensureProfileInDb(updatedBook.user_id);
-    }
-
-    const cleanPayload: Record<string, any> = {
-      id: updatedBook.id,
-      title: updatedBook.title || 'Livro Sem Título',
-      author: updatedBook.author || 'Autor Desconhecido',
-      category: updatedBook.category || 'Outros',
-      description: updatedBook.description || '',
-      summary: updatedBook.summary || '',
-      cover_url: updatedBook.cover_url || DEFAULT_COVER,
-      file_url: updatedBook.file_url || DEFAULT_FILE,
-      pages_count: updatedBook.pages_count || 1,
-      estimated_read_time_min: updatedBook.estimated_read_time_min || 5,
-      created_at: updatedBook.created_at || new Date().toISOString(),
-    };
-
-    const { data: upsertData, error: upsertErr } = await supabase
-      .from('books')
-      .upsert([cleanPayload])
-      .select();
-
-    if (!upsertErr && upsertData && upsertData.length > 0) {
-      const mergedResult = { ...updatedBook, ...upsertData[0] };
-      const latestLocal = getLocalStore<Book[]>('books', []);
-      const indexInLatest = latestLocal.findIndex((b) => b.id === id);
-      if (indexInLatest >= 0) {
-        latestLocal[indexInLatest] = mergedResult;
-      } else {
-        latestLocal.unshift(mergedResult);
-      }
-      setLocalStore('books', latestLocal);
-      return mergedResult;
-    }
   } catch (err) {
-    console.warn('Erro ao atualizar livro no DB:', err);
+    console.warn('Aviso ao atualizar livro no DB:', err);
   }
 
   return updatedBook;
