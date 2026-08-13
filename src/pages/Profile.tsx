@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, Mail, Calendar, Camera, CheckCircle, Save, Clock, LogOut, ArrowLeft, Upload, Flame, Trophy, Users, Heart, Sparkles, Compass, ChevronRight, Tag } from 'lucide-react';
+import { User, Mail, Calendar, Camera, CheckCircle, Save, Clock, LogOut, ArrowLeft, Upload, Flame, Trophy, Users, Heart, Sparkles, Compass, ChevronRight, Tag, Award } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { UserProfile, DashboardStats, ReadingGroup, Book } from '../types';
 import { apiService } from '../lib/supabase';
 import { BookCard } from '../components/BookCard';
+import { CertificateModal } from '../components/CertificateModal';
 
 interface ProfileProps {
   user: UserProfile | null;
@@ -37,6 +38,8 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [myGroups, setMyGroups] = useState<ReadingGroup[]>([]);
   const [recommendedBooks, setRecommendedBooks] = useState<Book[]>([]);
+  const [completedBooks, setCompletedBooks] = useState<Book[]>([]);
+  const [selectedCertBook, setSelectedCertBook] = useState<Book | null>(null);
   const [isLoadingGroups, setIsLoadingGroups] = useState(true);
 
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
@@ -61,6 +64,18 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
         })
         .catch(console.error)
         .finally(() => setIsLoadingGroups(false));
+
+      // Fetch user's completed books for Certificates section
+      apiService.getBooks().then(async (allBooks) => {
+        const completed: Book[] = [];
+        for (const book of allBooks) {
+          const prog = await apiService.getReadingProgress(book.id, user.id);
+          if (prog && (prog.is_completed || prog.current_page >= book.pages_count)) {
+            completed.push(book);
+          }
+        }
+        setCompletedBooks(completed);
+      }).catch(console.error);
     }
   }, [user]);
 
@@ -449,6 +464,76 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
         )}
       </div>
 
+      {/* COMPLETED BOOKS & CERTIFICATES SECTION */}
+      <div className="p-6 sm:p-8 rounded-3xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-5">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2">
+            <Award className="w-5 h-5 text-amber-400" />
+            <div>
+              <h3 className="font-serif-title text-lg font-bold text-white">
+                Meus Certificados de Leitura
+              </h3>
+              <p className="text-xs text-gray-400 font-light">
+                Baixe em PDF ou compartilhe seus certificados de obras concluídas no WhatsApp.
+              </p>
+            </div>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30 text-xs font-bold">
+            {completedBooks.length} Obra(s) Concluída(s)
+          </span>
+        </div>
+
+        {completedBooks.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-black/30 border border-white/5 text-center flex flex-col items-center gap-2">
+            <Trophy className="w-8 h-8 text-gray-500" />
+            <p className="text-xs text-gray-300 font-medium">
+              Você ainda não possui certificados emitidos.
+            </p>
+            <p className="text-[11px] text-gray-500 font-light">
+              Finalize 100% da leitura de qualquer livro para conquistar seu certificado oficial!
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            {completedBooks.map((book) => (
+              <div
+                key={book.id}
+                className="p-4 rounded-2xl bg-black/40 border border-amber-500/20 hover:border-amber-500/50 transition-all flex flex-col justify-between gap-3 group"
+              >
+                <div className="flex items-center gap-3">
+                  <img
+                    src={book.cover_url || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80'}
+                    alt={book.title}
+                    className="w-12 h-16 object-cover rounded-lg border border-white/10 shrink-0 shadow-md"
+                  />
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[10px] font-bold uppercase text-emerald-400 flex items-center gap-1">
+                      <CheckCircle className="w-3 h-3" />
+                      Concluído 100%
+                    </span>
+                    <h4 className="font-serif-title font-bold text-xs text-white line-clamp-1 group-hover:text-amber-300 transition-colors">
+                      {book.title}
+                    </h4>
+                    <span className="text-[11px] text-gray-400 font-light line-clamp-1">
+                      {book.author}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedCertBook(book)}
+                  className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500/20 to-amber-600/20 hover:from-amber-500 hover:to-amber-600 text-amber-300 hover:text-black font-bold text-xs flex items-center justify-center gap-1.5 border border-amber-500/30 transition-all cursor-pointer shadow-sm"
+                >
+                  <Award className="w-4 h-4" />
+                  <span>Emitir Certificado PDF / WhatsApp</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* RECOMMENDED BOOKS BASED ON CATEGORY INTERESTS */}
       <div className="p-6 sm:p-8 rounded-3xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-5">
         <div className="flex items-center justify-between flex-wrap gap-2">
@@ -486,6 +571,19 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
           </div>
         )}
       </div>
+
+      {/* CERTIFICATE MODAL PREVIEW & DOWNLOAD */}
+      {selectedCertBook && (
+        <CertificateModal
+          isOpen={!!selectedCertBook}
+          onClose={() => setSelectedCertBook(null)}
+          userName={user?.full_name || 'Leitor DigiBook'}
+          bookTitle={selectedCertBook.title}
+          author={selectedCertBook.author}
+          category={selectedCertBook.category}
+          pagesCount={selectedCertBook.pages_count}
+        />
+      )}
     </div>
   );
 };

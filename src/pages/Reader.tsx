@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { 
   ArrowLeft, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Clock,
-  Maximize, Minimize, Eye, Bookmark, Plus, Trash2, X, Sparkles
+  Maximize, Minimize, Eye, Bookmark, Plus, Trash2, X, Sparkles, Award
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -10,6 +10,7 @@ import type { Book, UserProfile, BookHighlight, BookNote } from '../types';
 import { apiService } from '../lib/supabase';
 import { formatReadingTime } from '../lib/pdfUtils';
 import confetti from 'canvas-confetti';
+import { CertificateModal } from '../components/CertificateModal';
 
 // Configure PDF.js worker locally via Vite asset URL
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -37,6 +38,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
   const [readingSeconds, setReadingSeconds] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isCompleted, setIsCompleted] = useState(false);
+  const [isCertModalOpen, setIsCertModalOpen] = useState(false);
   const [themeMode, setThemeMode] = useState<'dark' | 'sepia' | 'light'>('dark');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isZenMode, setIsZenMode] = useState(false);
@@ -244,6 +246,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
       setSelectedTextPopup(null);
       if (nextPage === totalPages && !isCompleted) {
         setIsCompleted(true);
+        setIsCertModalOpen(true);
         confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
       }
     }
@@ -496,7 +499,15 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
           {/* Right Controls */}
           <div className="flex items-center gap-2">
             
-            {/* NOTES & HIGHLIGHTS DRAWER TOGGLE */}
+            {/* CERTIFICATE BUTTON */}
+            <button
+              onClick={() => setIsCertModalOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/20 to-amber-600/20 hover:from-amber-500/30 hover:to-amber-600/30 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-amber-500/10"
+              title="Certificado de Conclusão"
+            >
+              <Award className="w-4 h-4 text-amber-400" />
+              <span className="hidden sm:inline">Certificado</span>
+            </button>
             <button
               onClick={() => setShowNotesDrawer(!showNotesDrawer)}
               className="px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
@@ -809,6 +820,16 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
         </footer>
       )}
 
+      {/* CERTIFICATE MODAL */}
+      <CertificateModal
+        isOpen={isCertModalOpen}
+        onClose={() => setIsCertModalOpen(false)}
+        userName={user?.full_name || 'Leitor DigiBook'}
+        bookTitle={book?.title || 'Livro Concluído'}
+        author={book?.author || 'Autor Desconhecido'}
+        category={book?.category}
+        pagesCount={book?.pages_count}
+      />
     </div>
   );
 };
