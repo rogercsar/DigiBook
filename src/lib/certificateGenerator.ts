@@ -1,3 +1,5 @@
+import { jsPDF } from 'jspdf';
+
 export interface CertificateData {
   userName: string;
   bookTitle: string;
@@ -198,30 +200,26 @@ export function downloadCertificatePNG(canvas: HTMLCanvasElement, fileName: stri
 }
 
 export function downloadCertificatePDF(canvas: HTMLCanvasElement, fileName: string): void {
-  const dataUrl = canvas.toDataURL('image/png', 1.0);
-  const printWindow = window.open('', '_blank');
-  if (!printWindow) {
-    downloadCertificatePNG(canvas, fileName);
-    return;
-  }
+  try {
+    const dataUrl = canvas.toDataURL('image/png', 1.0);
 
-  printWindow.document.write(`
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>Certificado de Leitura - ${fileName}</title>
-        <style>
-          @page { size: landscape; margin: 0; }
-          body { margin: 0; background: #090b12; display: flex; align-items: center; justify-content: center; height: 100vh; }
-          img { max-width: 100%; max-height: 100%; object-fit: contain; }
-        </style>
-      </head>
-      <body>
-        <img src="${dataUrl}" onload="window.print();window.close();" />
-      </body>
-    </html>
-  `);
-  printWindow.document.close();
+    // Create landscape PDF matching canvas dimensions (1200x850 px)
+    const pdf = new jsPDF({
+      orientation: 'landscape',
+      unit: 'px',
+      format: [1200, 850],
+      compress: true,
+    });
+
+    pdf.addImage(dataUrl, 'PNG', 0, 0, 1200, 850, undefined, 'FAST');
+
+    const cleanBaseName = (fileName || 'Certificado_DigiBook').replace(/\.(pdf|png)$/i, '');
+    const safeName = cleanBaseName.replace(/[^a-zA-Z0-9_\-]/g, '_') + '.pdf';
+    pdf.save(safeName);
+  } catch (err) {
+    console.error('Erro ao gerar arquivo PDF direto com jsPDF:', err);
+    downloadCertificatePNG(canvas, fileName);
+  }
 }
 
 export function getWhatsAppShareUrl(userName: string, bookTitle: string, author: string): string {
