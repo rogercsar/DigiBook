@@ -170,9 +170,28 @@ CREATE TABLE public.book_notes (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 15. ENABLE ROW LEVEL SECURITY & POLICIES
+-- 15. GROUP CHAT MESSAGES TABLE
+CREATE TABLE public.group_chat_messages (
+  id TEXT PRIMARY KEY,
+  group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
+  book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  user_name TEXT NOT NULL,
+  user_avatar TEXT,
+  text TEXT NOT NULL,
+  page_number INTEGER DEFAULT 1,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 16. ENABLE ROW LEVEL SECURITY & POLICIES
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reading_groups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_books ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.books ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.book_reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_discussions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_chat_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.group_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.group_books ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.books ENABLE ROW LEVEL SECURITY;
@@ -219,6 +238,11 @@ CREATE POLICY "Discussions viewable" ON public.group_discussions FOR SELECT USIN
 CREATE POLICY "Discussions insertable" ON public.group_discussions FOR INSERT WITH CHECK (true);
 CREATE POLICY "Discussions updatable" ON public.group_discussions FOR UPDATE USING (true);
 CREATE POLICY "Discussions deletable" ON public.group_discussions FOR DELETE USING (true);
+
+CREATE POLICY "Group chat viewable" ON public.group_chat_messages FOR SELECT USING (true);
+CREATE POLICY "Group chat insertable" ON public.group_chat_messages FOR INSERT WITH CHECK (true);
+CREATE POLICY "Group chat updatable" ON public.group_chat_messages FOR UPDATE USING (true);
+CREATE POLICY "Group chat deletable" ON public.group_chat_messages FOR DELETE USING (true);
 
 CREATE POLICY "Progress viewable" ON public.reading_progress FOR SELECT USING (true);
 CREATE POLICY "Progress insertable" ON public.reading_progress FOR INSERT WITH CHECK (true);

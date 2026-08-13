@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { 
   Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk, 
   ReadingGoal, BookHighlight, BookNote, ReadingStreak, BookReview, ReadingGroup, 
-  GroupMember, GroupDiscussion, GroupMeetingSchedule 
+  GroupMember, GroupDiscussion, GroupMeetingSchedule, LiveChatMessage 
 } from '../types';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
@@ -1422,6 +1422,74 @@ export async function addGroupDiscussion(
   return discussion;
 }
 
+export async function getGroupChatMessages(groupId: string, bookId: string): Promise<LiveChatMessage[]> {
+  let dbMessages: LiveChatMessage[] = [];
+  try {
+    const { data } = await supabase
+      .from('group_chat_messages')
+      .select('*')
+      .eq('group_id', groupId)
+      .eq('book_id', bookId)
+      .order('created_at', { ascending: false });
+
+    if (data && data.length > 0) {
+      dbMessages = data.map((m: any) => ({
+        ...m,
+        timestamp: new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+      }));
+    }
+  } catch (err) {
+    console.warn('Erro ao buscar mensagens do chat no DB:', err);
+  }
+
+  const localKey = `chat_${groupId}_${bookId}`;
+  const localMessages = getLocalStore<LiveChatMessage[]>(localKey, []);
+
+  const msgMap = new Map<string, LiveChatMessage>();
+  for (const m of localMessages) msgMap.set(m.id, m);
+  for (const m of dbMessages) msgMap.set(m.id, m);
+
+  return Array.from(msgMap.values()).sort(
+    (a, b) => new Date(b.created_at || b.id).getTime() - new Date(a.created_at || a.id).getTime()
+  );
+}
+
+export async function sendGroupChatMessage(msg: LiveChatMessage): Promise<LiveChatMessage> {
+  const fullMsg: LiveChatMessage = {
+    ...msg,
+    created_at: msg.created_at || new Date().toISOString(),
+    timestamp: msg.timestamp || new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+  };
+
+  if (msg.group_id && msg.book_id) {
+    const localKey = `chat_${msg.group_id}_${msg.book_id}`;
+    const localMsgs = getLocalStore<LiveChatMessage[]>(localKey, []);
+    setLocalStore(localKey, [fullMsg, ...localMsgs]);
+  }
+
+  try {
+    if (msg.user_id && msg.user_name) {
+      await ensureProfileInDb(msg.user_id, msg.user_name, msg.user_avatar);
+    }
+    const dbPayload = {
+      id: fullMsg.id,
+      group_id: fullMsg.group_id,
+      book_id: fullMsg.book_id,
+      user_id: fullMsg.user_id,
+      user_name: fullMsg.user_name,
+      user_avatar: fullMsg.user_avatar,
+      text: fullMsg.text,
+      page_number: fullMsg.page_number,
+      created_at: fullMsg.created_at,
+    };
+    await supabase.from('group_chat_messages').upsert([dbPayload], { onConflict: 'id' });
+  } catch (err) {
+    console.warn('Erro ao persistir mensagem no Supabase:', err);
+  }
+
+  return fullMsg;
+}
+
 // READING PROGRESS & LOGS
 export async function getReadingProgress(bookId: string, userId: string): Promise<ReadingProgress | null> {
   try {
@@ -1956,6 +2024,8 @@ export const apiService = {
   getGroupDiscussions,
   addGroupDiscussion,
   createGroupDiscussion: addGroupDiscussion,
+  getGroupChatMessages,
+  sendGroupChatMessage,
   addBookToGroup: linkBookToGroup,
   getReadingProgress,
   saveReadingProgress,

@@ -97,6 +97,19 @@ export interface GroupDiscussion {
   created_at: string;
 }
 
+export interface LiveChatMessage {
+  id: string;
+  group_id?: string;
+  book_id?: string;
+  user_id?: string;
+  user_name: string;
+  user_avatar?: string;
+  text: string;
+  page_number: number;
+  created_at?: string;
+  timestamp?: string;
+}
+
 export interface ReadingLog {
   id: string;
   user_id: string;

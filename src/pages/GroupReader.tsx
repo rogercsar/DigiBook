@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import type { Book, UserProfile, BookHighlight, BookNote, ReadingGroup, GroupMember } from '../types';
+import type { Book, UserProfile, BookHighlight, BookNote, ReadingGroup, GroupMember, LiveChatMessage } from '../types';
 import { apiService, supabase } from '../lib/supabase';
 import { formatReadingTime } from '../lib/pdfUtils';
 import confetti from 'canvas-confetti';
@@ -33,14 +33,7 @@ interface LiveReaderUser {
   hand_raised: boolean;
 }
 
-interface LiveChatMessage {
-  id: string;
-  user_name: string;
-  user_avatar?: string;
-  text: string;
-  page_number: number;
-  timestamp: string;
-}
+
 
 interface FloatingEmoji {
   id: string;
@@ -129,14 +122,16 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
           setIsCompleted(progress.is_completed || false);
         }
 
-        // Load Highlights & Notes
+        // Load Highlights, Notes & Chat History
         try {
-          const [hl, nt] = await Promise.all([
+          const [hl, nt, chatHistory] = await Promise.all([
             apiService.getHighlights(fetchedBook.id, user.id),
             apiService.getNotes(fetchedBook.id, user.id),
+            apiService.getGroupChatMessages(groupId, fetchedBook.id),
           ]);
           setHighlights(hl);
           setNotes(nt);
+          setLiveMessages(chatHistory);
         } catch {}
 
         if (!fetchedBook.file_url) {
@@ -502,16 +497,20 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
     }
   };
 
-  const sendLiveChatMessage = (e: React.FormEvent) => {
+  const sendLiveChatMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !chatInput.trim()) return;
+    if (!user || !groupId || !bookId || !chatInput.trim()) return;
 
     const msg: LiveChatMessage = {
-      id: 'msg_' + Date.now().toString(36),
+      id: 'msg_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6),
+      group_id: groupId,
+      book_id: bookId,
+      user_id: user.id,
       user_name: user.full_name,
       user_avatar: user.avatar_url,
       text: chatInput.trim(),
       page_number: currentPage,
+      created_at: new Date().toISOString(),
       timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
     };
 
@@ -524,6 +523,12 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
         event: 'chat',
         payload: msg,
       });
+    }
+
+    try {
+      await apiService.sendGroupChatMessage(msg);
+    } catch (err) {
+      console.warn('Erro ao salvar mensagem no DB:', err);
     }
   };
 
