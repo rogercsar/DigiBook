@@ -5,6 +5,8 @@ export interface UserProfile {
   email: string;
   full_name: string;
   avatar_url?: string;
+  bio?: string;
+  favorite_categories?: string[];
   created_at?: string;
 }
 

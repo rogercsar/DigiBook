@@ -505,27 +505,36 @@ export async function updateProfile(userProfile: UserProfile): Promise<UserProfi
   try {
     if (userProfile.full_name && userProfile.full_name !== 'Leitor DiBook') {
       await supabase.auth.updateUser({
-        data: { full_name: userProfile.full_name },
+        data: {
+          full_name: userProfile.full_name,
+          bio: userProfile.bio || '',
+          favorite_categories: userProfile.favorite_categories || [],
+        },
       });
     }
+
+    const payload: Record<string, any> = {
+      id: userProfile.id,
+      email: userProfile.email,
+      full_name: userProfile.full_name,
+      avatar_url: userProfile.avatar_url,
+      bio: userProfile.bio || '',
+      created_at: userProfile.created_at || new Date().toISOString(),
+    };
+
+    if (Array.isArray(userProfile.favorite_categories)) {
+      payload.favorite_categories = userProfile.favorite_categories;
+    }
+
     const { data } = await supabase
       .from('profiles')
-      .upsert(
-        [
-          {
-            id: userProfile.id,
-            email: userProfile.email,
-            full_name: userProfile.full_name,
-            avatar_url: userProfile.avatar_url,
-            created_at: userProfile.created_at || new Date().toISOString(),
-          },
-        ],
-        { onConflict: 'id' }
-      )
+      .upsert([payload], { onConflict: 'id' })
       .select();
 
     if (data && data.length > 0) {
-      return data[0];
+      const merged = { ...userProfile, ...data[0] };
+      setLocalStore('current_user', merged);
+      return merged;
     }
   } catch (err) {
     console.warn('Erro ao atualizar perfil no Supabase DB:', err);
