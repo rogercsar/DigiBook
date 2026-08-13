@@ -3,11 +3,11 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { 
   ArrowLeft, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Clock,
   Maximize, Minimize, Eye, Bookmark, Plus, Trash2, X, Sparkles,
-  Hand, Send, Radio, MessageSquare, ShieldCheck
+  Hand, Send, Radio, MessageSquare, ShieldCheck, AtSign, Bell
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import type { Book, UserProfile, BookHighlight, BookNote, ReadingGroup } from '../types';
+import type { Book, UserProfile, BookHighlight, BookNote, ReadingGroup, GroupMember } from '../types';
 import { apiService, supabase } from '../lib/supabase';
 import { formatReadingTime } from '../lib/pdfUtils';
 import confetti from 'canvas-confetti';
@@ -54,6 +54,7 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
   const navigate = useNavigate();
 
   const [group, setGroup] = useState<ReadingGroup | null>(null);
+  const [groupMembers, setGroupMembers] = useState<GroupMember[]>([]);
   const [book, setBook] = useState<Book | null>(null);
   const [pdfDoc, setPdfDoc] = useState<any>(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -79,6 +80,7 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
   const [chatInput, setChatInput] = useState('');
   const [floatingEmojis, setFloatingEmojis] = useState<FloatingEmoji[]>([]);
   const [showMobileChat, setShowMobileChat] = useState(false);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
 
   // Notes & Highlights State
   const [showNotesDrawer, setShowNotesDrawer] = useState(false);
@@ -103,9 +105,14 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
       setRenderError(null);
 
       try {
-        const groups = await apiService.getReadingGroups(user.id);
+        const [groups, membersList] = await Promise.all([
+          apiService.getReadingGroups(user.id),
+          apiService.getGroupMembers(groupId),
+        ]);
+
         const foundGroup = groups.find((g) => g.id === groupId);
         if (foundGroup) setGroup(foundGroup);
+        setGroupMembers(membersList);
 
         const fetchedBook = await apiService.getBookById(bookId);
         if (!fetchedBook) {
@@ -162,6 +169,47 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
 
     initGroupReader();
   }, [groupId, bookId, user, navigate]);
+
+  // Insert @Member Mention Tag into Chat
+  const handleInsertChatMention = (memberName: string) => {
+    const mentionTag = `@${memberName} `;
+    setChatInput((prev) => {
+      if (prev.endsWith(' ') || prev.length === 0) {
+        return prev + mentionTag;
+      }
+      return prev + ' ' + mentionTag;
+    });
+    if (chatInputRef.current) {
+      chatInputRef.current.focus();
+    }
+  };
+
+  // Render chat message with styled @Mention pills
+  const renderFormattedChatMessage = (content: string) => {
+    const parts = content.split(/(@[A-ZÀ-Úa-zà-ú0-9_-]+(?:\s+[A-ZÀ-Úa-zà-ú0-9_-]+)?)/g);
+
+    return parts.map((part, i) => {
+      if (part.startsWith('@')) {
+        const nameClean = part.substring(1).trim();
+        const isMe = user?.full_name && nameClean.toLowerCase() === user.full_name.toLowerCase();
+
+        return (
+          <span
+            key={i}
+            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-bold text-[11px] font-sans my-0.5 transition-all ${
+              isMe
+                ? 'bg-amber-500 text-black shadow-md border border-amber-400'
+                : 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30'
+            }`}
+          >
+            <AtSign className="w-3 h-3 text-amber-400 shrink-0" />
+            <span>{nameClean}</span>
+          </span>
+        );
+      }
+      return <span key={i}>{part}</span>;
+    });
+  };
 
   // SUPABASE REALTIME CO-READING CHANNEL
   useEffect(() => {
@@ -817,7 +865,7 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
               </div>
             </div>
 
-            {/* LIVE CHAT MESSAGES STREAM */}
+            {/* LIVE CHAT MESSAGES STREAM WITH @MENTION HIGHLIGHTING */}
             <div className="flex flex-col gap-2">
               <span className="text-[11px] font-bold text-gray-300 uppercase tracking-wider">Chat do Clube em Tempo Real</span>
 
@@ -827,47 +875,89 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
                 </div>
               ) : (
                 <div className="flex flex-col gap-2.5 max-h-72 overflow-y-auto custom-scrollbar pr-1">
-                  {liveMessages.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className="p-3 rounded-2xl bg-black/40 border border-white/10 flex flex-col gap-1 text-left"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-amber-300">{msg.user_name}</span>
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-white/10 text-gray-300">
-                            Pág. {msg.page_number}
-                          </span>
+                  {liveMessages.map((msg) => {
+                    const isUserMentioned = user?.full_name && msg.text.toLowerCase().includes(`@${user.full_name.toLowerCase()}`);
+
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`p-3 rounded-2xl flex flex-col gap-1 text-left transition-all ${
+                          isUserMentioned
+                            ? 'bg-amber-500/10 border-2 border-amber-500/50 shadow-md shadow-amber-500/10'
+                            : 'bg-black/40 border border-white/10'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                              <span>{msg.user_name}</span>
+                              {isUserMentioned && (
+                                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-amber-500 text-black flex items-center gap-0.5">
+                                  <Bell className="w-2.5 h-2.5 text-black" />
+                                  Marcado!
+                                </span>
+                              )}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-white/10 text-gray-300">
+                              Pág. {msg.page_number}
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-gray-500 font-mono">{msg.timestamp}</span>
                         </div>
-                        <span className="text-[10px] text-gray-500 font-mono">{msg.timestamp}</span>
+                        <div className="text-xs text-gray-200 leading-relaxed font-sans whitespace-pre-wrap">
+                          {renderFormattedChatMessage(msg.text)}
+                        </div>
                       </div>
-                      <p className="text-xs text-gray-200 leading-relaxed font-sans">{msg.text}</p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
 
           </div>
 
-          {/* CHAT INPUT FORM AT BOTTOM OF SIDEBAR */}
-          <form onSubmit={sendLiveChatMessage} className="flex gap-2 pt-3 border-t border-white/10">
-            <input
-              type="text"
-              required
-              placeholder="Digite sua mensagem para o clube..."
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              className="flex-1 bg-black/60 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
-            />
-            <button
-              type="submit"
-              disabled={!chatInput.trim()}
-              className="px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center justify-center transition-all disabled:opacity-50 cursor-pointer shadow-md"
-            >
-              <Send className="w-3.5 h-3.5 text-black" />
-            </button>
-          </form>
+          {/* CHAT INPUT FORM WITH @MENTION PILLS */}
+          <div className="flex flex-col gap-2 pt-3 border-t border-white/10">
+            
+            {/* QUICK MENTION BAR */}
+            {groupMembers.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1">
+                <span className="text-[10px] font-bold text-amber-400 shrink-0 flex items-center gap-0.5">
+                  <AtSign className="w-3 h-3 text-amber-400" />
+                  <span>Marcar:</span>
+                </span>
+                {groupMembers.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => handleInsertChatMention(m.user_name)}
+                    className="px-2 py-0.5 rounded-lg bg-white/5 hover:bg-amber-500/20 text-gray-300 hover:text-amber-300 border border-white/10 hover:border-amber-500/40 text-[10px] font-medium flex items-center gap-1 shrink-0 transition-all cursor-pointer"
+                  >
+                    <span>@{m.user_name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={sendLiveChatMessage} className="flex gap-2">
+              <input
+                ref={chatInputRef}
+                type="text"
+                required
+                placeholder="Digite uma mensagem ou mencione com @Nome..."
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                className="flex-1 bg-black/60 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+              />
+              <button
+                type="submit"
+                disabled={!chatInput.trim()}
+                className="px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center justify-center transition-all disabled:opacity-50 cursor-pointer shadow-md"
+              >
+                <Send className="w-3.5 h-3.5 text-black" />
+              </button>
+            </form>
+          </div>
 
         </aside>
 
