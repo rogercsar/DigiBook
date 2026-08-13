@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
-  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2, Edit3, Trash2, Save, AlertCircle, UserPlus, Image as ImageIcon, Calendar, Clock, Video, ExternalLink 
+  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2, Edit3, Trash2, Save, AlertCircle, UserPlus, Image as ImageIcon, Calendar, Clock, Video, ExternalLink, AtSign, Bell 
 } from 'lucide-react';
 import type { Book, GroupDiscussion, GroupMember, GroupMeetingSchedule, ReadingGroup, UserProfile } from '../types';
 import { apiService, parseMeetingSchedule, formatScheduleSummary } from '../lib/supabase';
@@ -65,6 +65,7 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   const [newDiscussionText, setNewDiscussionText] = useState('');
   const [selectedBookForDiscussion, setSelectedBookForDiscussion] = useState<string>('');
   const [isPostingDiscussion, setIsPostingDiscussion] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Add Book Modal State
   const [showAddBookModal, setShowAddBookModal] = useState(false);
@@ -141,6 +142,48 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   };
 
   const isOwner = group && user ? group.owner_id === user.id : false;
+
+  // Insert @Name Mention into Discussion Input
+  const handleInsertMention = (memberName: string) => {
+    const mentionTag = `@${memberName} `;
+    setNewDiscussionText((prev) => {
+      if (prev.endsWith(' ') || prev.length === 0) {
+        return prev + mentionTag;
+      }
+      return prev + ' ' + mentionTag;
+    });
+    if (textareaRef.current) {
+      textareaRef.current.focus();
+    }
+  };
+
+  // Render text content with styled @Mention pills
+  const renderFormattedContent = (content: string) => {
+    // Regex splits text keeping @Mentions intact
+    const parts = content.split(/(@[A-ZÀ-Úa-zà-ú0-9_-]+(?:\s+[A-ZÀ-Úa-zà-ú0-9_-]+)?)/g);
+
+    return parts.map((part, i) => {
+      if (part.startsWith('@')) {
+        const nameClean = part.substring(1).trim();
+        const isMe = user?.full_name && nameClean.toLowerCase() === user.full_name.toLowerCase();
+
+        return (
+          <span
+            key={i}
+            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-bold text-[11px] font-sans my-0.5 transition-all ${
+              isMe
+                ? 'bg-amber-500 text-black shadow-md border border-amber-400'
+                : 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30'
+            }`}
+          >
+            <AtSign className="w-3 h-3 text-amber-400" />
+            <span>{nameClean}</span>
+          </span>
+        );
+      }
+      return <span key={i}>{part}</span>;
+    });
+  };
 
   // Toggle Weekday for Edit Schedule
   const toggleEditWeekday = (day: string) => {
@@ -755,18 +798,54 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
         </div>
       )}
 
-      {/* TAB 3: DISCUSSION WALL */}
+      {/* TAB 3: DISCUSSION WALL WITH MENTIONS */}
       {activeTab === 'wall' && (
         <div className="flex flex-col gap-6">
           <div className="flex items-center justify-between">
-            <h2 className="font-serif-title text-xl font-bold text-white">Mural de Debates do Clube</h2>
+            <h2 className="font-serif-title text-xl font-bold text-white flex items-center gap-2">
+              <MessageSquare className="w-5 h-5 text-amber-400" />
+              <span>Mural de Debates do Clube</span>
+            </h2>
           </div>
 
-          {/* POST NEW DISCUSSION FORM */}
+          {/* POST NEW DISCUSSION FORM WITH @MENTION SELECTOR */}
           <form onSubmit={handlePostDiscussion} className="glass-panel p-6 rounded-3xl bg-[#131722] border border-white/10 flex flex-col gap-4 shadow-xl">
+            
+            {/* QUICK MENTION BAR */}
+            {members.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-gray-400">
+                  <span className="flex items-center gap-1">
+                    <AtSign className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Marcar / Mencionar um Leitor no Post:</span>
+                  </span>
+                  <span className="text-[10px] text-gray-500 font-light">Clique para inserir @Nome</span>
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1">
+                  {members.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleInsertMention(m.user_name)}
+                      className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-amber-500/20 text-gray-300 hover:text-amber-300 border border-white/10 hover:border-amber-500/40 text-[11px] font-medium flex items-center gap-1.5 shrink-0 transition-all cursor-pointer"
+                    >
+                      <img
+                        src={m.user_avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(m.user_name)}`}
+                        alt={m.user_name}
+                        className="w-4 h-4 rounded-full object-cover"
+                      />
+                      <span>@{m.user_name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <textarea
+              ref={textareaRef}
               rows={3}
-              placeholder="Inicie um debate, compartilhe um insight sobre um livro do clube..."
+              placeholder="Inicie um debate ou mencione um membro com @Nome..."
               value={newDiscussionText}
               onChange={(e) => setNewDiscussionText(e.target.value)}
               className="w-full bg-black/40 border border-white/10 rounded-2xl p-4 text-xs text-white leading-relaxed focus:outline-none focus:border-amber-500/50 font-serif"
@@ -797,45 +876,61 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
             </div>
           </form>
 
-          {/* DISCUSSIONS LIST */}
+          {/* DISCUSSIONS LIST WITH MENTION HIGHLIGHTING */}
           {discussions.length === 0 ? (
             <div className="glass-panel p-12 rounded-3xl bg-[#131722] border border-white/10 text-center text-xs text-gray-400">
               Nenhuma discussão iniciada ainda. Seja o primeiro a publicar no mural!
             </div>
           ) : (
             <div className="flex flex-col gap-4">
-              {discussions.map((d) => (
-                <div
-                  key={d.id}
-                  className="glass-panel p-6 rounded-3xl bg-[#131722] border border-white/10 flex flex-col gap-3 text-left shadow-lg"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={d.user_avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(d.user_name)}`}
-                        alt={d.user_name}
-                        className="w-9 h-9 rounded-full object-cover border border-amber-500/30"
-                      />
-                      <div className="flex flex-col">
-                        <span className="text-xs font-bold text-white">{d.user_name}</span>
-                        <span className="text-[10px] text-gray-400 font-mono">
-                          {new Date(d.created_at).toLocaleDateString('pt-BR')} às {new Date(d.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                        </span>
+              {discussions.map((d) => {
+                const isUserMentioned = user?.full_name && d.content.toLowerCase().includes(`@${user.full_name.toLowerCase()}`);
+
+                return (
+                  <div
+                    key={d.id}
+                    className={`glass-panel p-6 rounded-3xl transition-all flex flex-col gap-3 text-left shadow-lg ${
+                      isUserMentioned
+                        ? 'bg-gradient-to-r from-amber-500/10 via-[#131722] to-amber-500/5 border-2 border-amber-500/50 shadow-amber-500/10'
+                        : 'bg-[#131722] border border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={d.user_avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(d.user_name)}`}
+                          alt={d.user_name}
+                          className="w-9 h-9 rounded-full object-cover border border-amber-500/30"
+                        />
+                        <div className="flex flex-col">
+                          <span className="text-xs font-bold text-white flex items-center gap-2">
+                            <span>{d.user_name}</span>
+                            {isUserMentioned && (
+                              <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-500 text-black flex items-center gap-1">
+                                <Bell className="w-2.5 h-2.5 text-black" />
+                                Você foi marcado!
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-[10px] text-gray-400 font-mono">
+                            {new Date(d.created_at).toLocaleDateString('pt-BR')} às {new Date(d.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        </div>
                       </div>
+
+                      {d.book_title && (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                          📖 {d.book_title}
+                        </span>
+                      )}
                     </div>
 
-                    {d.book_title && (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                        📖 {d.book_title}
-                      </span>
-                    )}
+                    <div className="text-xs text-gray-300 leading-relaxed font-serif pt-2 border-t border-white/5 whitespace-pre-wrap">
+                      {renderFormattedContent(d.content)}
+                    </div>
                   </div>
-
-                  <p className="text-xs text-gray-300 leading-relaxed font-serif pt-2 border-t border-white/5">
-                    {d.content}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
