@@ -542,6 +542,48 @@ export async function logout(): Promise<void> {
   localStorage.removeItem('digibook_current_user');
 }
 
+async function compressImageFile(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const MAX_WIDTH = 600;
+        const MAX_HEIGHT = 800;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > MAX_WIDTH) {
+            height *= MAX_WIDTH / width;
+            width = MAX_WIDTH;
+          }
+        } else {
+          if (height > MAX_HEIGHT) {
+            width *= MAX_HEIGHT / height;
+            height = MAX_HEIGHT;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = () => {
+        resolve((e.target?.result as string) || '');
+      };
+      img.src = (e.target?.result as string) || '';
+    };
+    reader.onerror = () => {
+      resolve('');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function uploadFileToStorage(file: File, folder = 'pdfs'): Promise<string> {
   try {
     const fileExt = file.name.split('.').pop() || 'png';
@@ -563,9 +605,13 @@ export async function uploadFileToStorage(file: File, folder = 'pdfs'): Promise<
     }
   } catch {}
 
+  if (file.type.startsWith('image/')) {
+    return await compressImageFile(file);
+  }
+
   return new Promise((resolve) => {
     const reader = new FileReader();
-    reader.onloadend = () => resolve(reader.result as string);
+    reader.onloadend = () => resolve((reader.result as string) || '');
     reader.readAsDataURL(file);
   });
 }
@@ -747,11 +793,11 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
     const localMatch = localMap.get(b.id);
     const mergedBook: Book = {
       ...b,
-      cover_url: (localMatch?.cover_url && localMatch.cover_url.trim() !== '') ? localMatch.cover_url : b.cover_url,
-      title: (localMatch?.title && localMatch.title.trim() !== '') ? localMatch.title : b.title,
-      author: (localMatch?.author && localMatch.author.trim() !== '') ? localMatch.author : b.author,
-      summary: localMatch?.summary || b.summary,
-      description: localMatch?.description || b.description,
+      cover_url: (b.cover_url && b.cover_url.trim() !== '') ? b.cover_url : (localMatch?.cover_url || ''),
+      title: (b.title && b.title.trim() !== '') ? b.title : (localMatch?.title || ''),
+      author: (b.author && b.author.trim() !== '') ? b.author : (localMatch?.author || ''),
+      summary: b.summary || localMatch?.summary || '',
+      description: b.description || localMatch?.description || '',
     };
 
     if (!bookMap.has(mergedBook.id) && (!mergedBook.file_url || !seenUrls.has(mergedBook.file_url))) {
@@ -832,16 +878,22 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
 }
 
 export async function getBookById(id: string): Promise<Book | null> {
+  const books = getLocalStore<Book[]>('books', []);
+  const found = books.find((b) => b.id === id);
+
   try {
     const { data } = await supabase.from('books').select('*').eq('id', id).maybeSingle();
     if (data) {
       const { avg, count } = await getBookRatingSummary(id);
-      return { ...data, average_rating: avg, total_reviews: count };
+      return {
+        ...data,
+        cover_url: (data.cover_url && data.cover_url.trim() !== '') ? data.cover_url : (found?.cover_url || ''),
+        average_rating: avg,
+        total_reviews: count,
+      };
     }
   } catch {}
 
-  const books = getLocalStore<Book[]>('books', []);
-  const found = books.find((b) => b.id === id);
   if (found) {
     const { avg, count } = await getBookRatingSummary(id);
     return { ...found, average_rating: avg, total_reviews: count };
@@ -902,14 +954,13 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
   }
 
   try {
-    const dbPayload = toDbBook(updates);
-    const { data } = await supabase
+    const dbPayload = toDbBook(updatedBook);
+    const { data, error } = await supabase
       .from('books')
-      .update(dbPayload)
-      .eq('id', id)
+      .upsert([dbPayload], { onConflict: 'id' })
       .select();
 
-    if (data && data.length > 0) {
+    if (!error && data && data.length > 0) {
       const mergedResult = { ...updatedBook, ...data[0] };
       const latestLocal = getLocalStore<Book[]>('books', []);
       const indexInLatest = latestLocal.findIndex((b) => b.id === id);
