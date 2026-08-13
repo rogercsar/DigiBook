@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { 
   ArrowLeft, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Clock,
-  Maximize, Minimize, Eye, Bookmark, Plus, Trash2, X, Sparkles, Award
+  Maximize, Minimize, Eye, Bookmark, Plus, Trash2, X, Sparkles, Award,
+  BookOpen, FileText, Minus
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -39,10 +40,15 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [isCompleted, setIsCompleted] = useState(false);
   const [isCertModalOpen, setIsCertModalOpen] = useState(false);
-  const [themeMode, setThemeMode] = useState<'dark' | 'sepia' | 'light'>('dark');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isZenMode, setIsZenMode] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
+
+  // E-Reader Book Page Reflowable View Mode States
+  const [viewMode, setViewMode] = useState<'book' | 'pdf'>('book');
+  const [readerTheme, setReaderTheme] = useState<'sepia' | 'white' | 'dark'>('sepia');
+  const [fontSize, setFontSize] = useState<number>(18);
+  const [pageParagraphs, setPageParagraphs] = useState<string[]>([]);
 
   // Text Overlay Layer for Interactive Mouse Selection
   const [pageTextItems, setPageTextItems] = useState<TextItemOverlay[]>([]);
@@ -132,42 +138,23 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
 
   // 2. Render Canvas Page & Extract Text Items Layer
   useEffect(() => {
-    if (!pdfDoc || !canvasRef.current) return;
+    if (!pdfDoc) return;
 
     let isSubscribed = true;
 
-    async function renderPage() {
+    async function loadPageContent() {
       try {
-        if (renderTaskRef.current) {
-          renderTaskRef.current.cancel();
-        }
-
         const page = await pdfDoc.getPage(currentPage);
         if (!isSubscribed) return;
 
-        const viewport = page.getViewport({ scale });
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-
-        const context = canvas.getContext('2d');
-        if (!context) return;
-
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
-
-        const renderContext = {
-          canvasContext: context,
-          viewport: viewport,
-        };
-
-        const renderTask = page.render(renderContext);
-        renderTaskRef.current = renderTask;
-        await renderTask.promise;
-
-        // Extract Text Content Layer for Mouse Selection
+        // 1. Extract Text Content immediately (Instant < 5ms)
         const textContent = await page.getTextContent();
         if (textContent && textContent.items && isSubscribed) {
+          const rawStrings: string[] = [];
+          const viewport = page.getViewport({ scale });
+
           const items: TextItemOverlay[] = textContent.items.map((item: any) => {
+            if (item.str) rawStrings.push(item.str);
             const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
             return {
               text: item.str,
@@ -177,15 +164,59 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
             };
           });
           setPageTextItems(items);
+
+          // Fast & robust paragraph grouping
+          const fullPageStr = rawStrings.join(' ').replace(/\s+/g, ' ').trim();
+          if (fullPageStr) {
+            const sentences = fullPageStr.split('. ');
+            const blocks: string[] = [];
+            let currentBlock = '';
+
+            for (let i = 0; i < sentences.length; i++) {
+              const sentence = sentences[i] + (i < sentences.length - 1 ? '.' : '');
+              currentBlock += (currentBlock ? ' ' : '') + sentence;
+              if (currentBlock.length >= 260 || i === sentences.length - 1) {
+                blocks.push(currentBlock);
+                currentBlock = '';
+              }
+            }
+
+            setPageParagraphs(blocks.length > 0 ? blocks : [fullPageStr]);
+          } else {
+            setPageParagraphs([]);
+          }
+        }
+
+        // 2. Render Canvas if canvas element exists
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const context = canvas.getContext('2d');
+          if (context) {
+            if (renderTaskRef.current) {
+              renderTaskRef.current.cancel();
+            }
+            const viewport = page.getViewport({ scale });
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+
+            const renderContext = {
+              canvasContext: context,
+              viewport: viewport,
+            };
+
+            const renderTask = page.render(renderContext);
+            renderTaskRef.current = renderTask;
+            await renderTask.promise;
+          }
         }
       } catch (err: any) {
         if (err?.name !== 'RenderingCancelledException') {
-          console.warn('Canvas render interrupted:', err);
+          console.warn('Interrupção ao renderizar página:', err);
         }
       }
     }
 
-    renderPage();
+    loadPageContent();
 
     return () => {
       isSubscribed = false;
@@ -193,7 +224,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
         renderTaskRef.current.cancel();
       }
     };
-  }, [pdfDoc, currentPage, scale]);
+  }, [pdfDoc, currentPage, scale, viewMode]);
 
   // 3. Timer for Reading Seconds
   useEffect(() => {
@@ -404,10 +435,10 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       className={`min-h-screen flex flex-col transition-colors duration-300 relative select-none ${
-        themeMode === 'sepia'
-          ? 'bg-[#f4ecd8] text-[#5c4b37]'
-          : themeMode === 'light'
-          ? 'bg-[#f8fafc] text-slate-900'
+        readerTheme === 'sepia'
+          ? 'bg-[#171411] text-[#e2e8f0]'
+          : readerTheme === 'white'
+          ? 'bg-[#181a20] text-gray-100'
           : 'bg-[#0b0d12] text-gray-100'
       }`}
     >
@@ -498,7 +529,96 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
 
           {/* Right Controls */}
           <div className="flex items-center gap-2">
-            
+            {/* VIEW MODE TOGGLE (BOOK PAGE vs PDF) */}
+            <div className="flex items-center bg-black/40 p-1 rounded-xl border border-white/10">
+              <button
+                onClick={() => setViewMode('book')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  viewMode === 'book'
+                    ? 'bg-amber-500 text-black shadow-md'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+                title="Modo Página de Livro Digital (E-Reader)"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Página Livro</span>
+              </button>
+              <button
+                onClick={() => setViewMode('pdf')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  viewMode === 'pdf'
+                    ? 'bg-amber-500 text-black shadow-md'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+                title="Modo Documento PDF Original"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">PDF</span>
+              </button>
+            </div>
+
+            {/* FONT SIZE CONTROLS (ONLY IN BOOK MODE) */}
+            {viewMode === 'book' && (
+              <div className="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                <button
+                  onClick={() => setFontSize((s) => Math.max(14, s - 2))}
+                  className="p-1.5 text-gray-400 hover:text-amber-400 transition-colors cursor-pointer"
+                  title="Diminuir Fonte (A-)"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-[11px] font-mono font-bold text-amber-300 px-1">
+                  {fontSize}px
+                </span>
+                <button
+                  onClick={() => setFontSize((s) => Math.min(30, s + 2))}
+                  className="p-1.5 text-gray-400 hover:text-amber-400 transition-colors cursor-pointer"
+                  title="Aumentar Fonte (A+)"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* THEME SELECTOR FOR E-READER BOOK MODE */}
+            {viewMode === 'book' && (
+              <div className="hidden sm:flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                <button
+                  onClick={() => setReaderTheme('sepia')}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer ${
+                    readerTheme === 'sepia'
+                      ? 'bg-[#fbf0d9] text-[#2d2319] shadow-sm font-extrabold'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                  title="Tema Sépia Papel Clássico"
+                >
+                  Sépia 📜
+                </button>
+                <button
+                  onClick={() => setReaderTheme('white')}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer ${
+                    readerTheme === 'white'
+                      ? 'bg-white text-black shadow-sm font-extrabold'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                  title="Tema Branco Linho"
+                >
+                  Branco 📖
+                </button>
+                <button
+                  onClick={() => setReaderTheme('dark')}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer ${
+                    readerTheme === 'dark'
+                      ? 'bg-slate-800 text-amber-300 shadow-sm font-extrabold'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                  title="Tema Noturno Ónix"
+                >
+                  Noturno 🌙
+                </button>
+              </div>
+            )}
+
             {/* CERTIFICATE BUTTON */}
             <button
               onClick={() => setIsCertModalOpen(true)}
@@ -526,38 +646,24 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
               <Eye className="w-4 h-4" />
             </button>
 
-            {/* ZOOM IN / OUT */}
-            <div className="hidden sm:flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
-              <button
-                onClick={() => setScale((s) => Math.max(0.8, s - 0.2))}
-                className="p-1.5 text-gray-400 hover:text-white cursor-pointer"
-              >
-                <ZoomOut className="w-3.5 h-3.5" />
-              </button>
-              <span className="text-[11px] font-mono text-gray-300 px-1">{Math.round(scale * 100)}%</span>
-              <button
-                onClick={() => setScale((s) => Math.min(2.5, s + 0.2))}
-                className="p-1.5 text-gray-400 hover:text-white cursor-pointer"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* THEME MODE */}
-            <div className="hidden md:flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
-              <button
-                onClick={() => setThemeMode('dark')}
-                className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer ${themeMode === 'dark' ? 'bg-amber-500 text-black' : 'text-gray-400'}`}
-              >
-                Escuro
-              </button>
-              <button
-                onClick={() => setThemeMode('sepia')}
-                className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer ${themeMode === 'sepia' ? 'bg-amber-500 text-black' : 'text-gray-400'}`}
-              >
-                Sépia
-              </button>
-            </div>
+            {/* ZOOM IN / OUT (PDF MODE) */}
+            {viewMode === 'pdf' && (
+              <div className="hidden sm:flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                <button
+                  onClick={() => setScale((s) => Math.max(0.8, s - 0.2))}
+                  className="p-1.5 text-gray-400 hover:text-white cursor-pointer"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-[11px] font-mono text-gray-300 px-1">{Math.round(scale * 100)}%</span>
+                <button
+                  onClick={() => setScale((s) => Math.min(2.5, s + 0.2))}
+                  className="p-1.5 text-gray-400 hover:text-white cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* FULLSCREEN */}
             <button
@@ -572,13 +678,13 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
         </header>
       )}
 
-      {/* MAXIMIZED CANVAS PDF VIEWING AREA WITH SELECTABLE TEXT OVERLAY */}
-      <main className="flex-1 flex flex-col items-center justify-center p-2 sm:p-4 overflow-auto min-h-[calc(100vh-110px)] relative">
+      {/* MAXIMIZED VIEWING AREA: REFLOWABLE BOOK PAGE OR PDF CANVAS */}
+      <main className="flex-1 flex flex-col items-center justify-center p-2 sm:p-6 overflow-auto min-h-[calc(100vh-110px)] relative">
         
         {isLoading ? (
           <div className="flex flex-col items-center gap-3 py-24 text-gray-400">
             <div className="w-10 h-10 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
-            <span className="text-xs">Renderizando documento PDF...</span>
+            <span className="text-xs">Renderizando obra...</span>
           </div>
         ) : renderError ? (
           <div className="p-8 rounded-3xl glass-panel bg-red-500/10 border border-red-500/20 text-center max-w-md flex flex-col items-center gap-4">
@@ -591,38 +697,106 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
             </button>
           </div>
         ) : (
-          <div className="relative flex flex-col items-center shadow-2xl rounded-xl overflow-hidden border border-white/10 max-w-full my-auto transition-all group">
-            
-            {/* CANVAS RENDER */}
-            <canvas ref={canvasRef} className="max-w-full h-auto block" />
+          <>
+            {/* REFLOWABLE PHYSICAL BOOK PAGE (E-READER) */}
+            <div
+              className={`w-full max-w-3xl min-h-[720px] my-4 p-8 sm:p-14 rounded-2xl border transition-all duration-300 relative flex-col justify-between shadow-2xl select-text ${
+                viewMode === 'book' ? 'flex' : 'hidden'
+              } ${
+                readerTheme === 'sepia'
+                  ? 'bg-[#fbf0d9] text-[#2d2319] border-[#e8d7ba] shadow-amber-950/20'
+                  : readerTheme === 'white'
+                  ? 'bg-[#ffffff] text-[#1a1a1a] border-[#e2e8f0] shadow-black/10'
+                  : 'bg-[#12141d] text-[#e2e8f0] border-[#262a3d] shadow-black/60'
+              }`}
+            >
+              {/* Spine Crease Overlay Line */}
+              <div className="absolute inset-y-0 left-1/2 w-[1px] bg-gradient-to-b from-transparent via-black/5 to-transparent pointer-events-none" />
 
-            {/* INTERACTIVE SELECTABLE TRANSPARENT TEXT OVERLAY LAYER */}
-            {canvasRef.current && pageTextItems.length > 0 && (
+              {/* Book Header */}
               <div
-                className="absolute inset-0 pointer-events-auto select-text overflow-hidden"
-                style={{ width: canvasRef.current.width, height: canvasRef.current.height }}
+                className={`flex items-center justify-between border-b pb-3 text-xs font-serif italic ${
+                  readerTheme === 'sepia'
+                    ? 'border-[#e8d7ba]/60 text-[#7a6a58]'
+                    : readerTheme === 'white'
+                    ? 'border-gray-200 text-gray-400'
+                    : 'border-gray-800 text-gray-500'
+                }`}
               >
-                {pageTextItems.map((item, idx) => (
-                  <span
-                    key={idx}
-                    style={{
-                      position: 'absolute',
-                      left: `${item.left}px`,
-                      top: `${item.top}px`,
-                      fontSize: `${item.fontSize}px`,
-                      color: 'transparent',
-                      whiteSpace: 'pre',
-                      cursor: 'text',
-                      userSelect: 'text',
-                      lineHeight: '1',
-                    }}
-                  >
-                    {item.text}
-                  </span>
-                ))}
+                <span className="truncate max-w-[280px] font-bold">{book?.title || 'DiBook Livro'}</span>
+                <span className="font-mono text-[11px] not-italic">{book?.author}</span>
               </div>
-            )}
-          </div>
+
+              {/* Book Page Paragraphs Body */}
+              <div
+                className="my-8 flex-1 flex flex-col gap-6 font-serif leading-relaxed"
+                style={{ fontSize: `${fontSize}px` }}
+              >
+                {pageParagraphs.length === 0 ? (
+                  <div className="py-24 text-center text-xs opacity-60 font-sans">
+                    Processando texto formatado da página {currentPage}...
+                  </div>
+                ) : (
+                  pageParagraphs.map((para, idx) => (
+                    <p key={idx} className="indent-6 text-justify leading-loose tracking-wide">
+                      {para}
+                    </p>
+                  ))
+                )}
+              </div>
+
+              {/* Book Page Footer */}
+              <div
+                className={`flex items-center justify-between border-t pt-3 text-[11px] font-mono ${
+                  readerTheme === 'sepia'
+                    ? 'border-[#e8d7ba]/60 text-[#7a6a58]'
+                    : readerTheme === 'white'
+                    ? 'border-gray-200 text-gray-400'
+                    : 'border-gray-800 text-gray-500'
+                }`}
+              >
+                <span>Página {currentPage} de {totalPages}</span>
+                <span className="font-bold">{Math.round((currentPage / totalPages) * 100)}% LIDO</span>
+              </div>
+            </div>
+
+            {/* CANVAS PDF RENDER */}
+            <div
+              className={`relative flex-col items-center shadow-2xl rounded-xl overflow-hidden border border-white/10 max-w-full my-auto transition-all group ${
+                viewMode === 'pdf' ? 'flex' : 'hidden'
+              }`}
+            >
+              {/* CANVAS RENDER */}
+              <canvas ref={canvasRef} className="max-w-full h-auto block" />
+
+              {/* INTERACTIVE SELECTABLE TRANSPARENT TEXT OVERLAY LAYER */}
+              {canvasRef.current && pageTextItems.length > 0 && (
+                <div
+                  className="absolute inset-0 pointer-events-auto select-text overflow-hidden"
+                  style={{ width: canvasRef.current.width, height: canvasRef.current.height }}
+                >
+                  {pageTextItems.map((item, idx) => (
+                    <span
+                      key={idx}
+                      style={{
+                        position: 'absolute',
+                        left: `${item.left}px`,
+                        top: `${item.top}px`,
+                        fontSize: `${item.fontSize}px`,
+                        color: 'transparent',
+                        whiteSpace: 'pre',
+                        cursor: 'text',
+                        userSelect: 'text',
+                        lineHeight: '1',
+                      }}
+                    >
+                      {item.text}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
         )}
 
       </main>
