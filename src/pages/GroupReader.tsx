@@ -228,7 +228,11 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
       })
       .on('broadcast', { event: 'chat' }, (payload) => {
         if (payload?.payload) {
-          setLiveMessages((prev) => [payload.payload, ...prev]);
+          const incoming = payload.payload;
+          setLiveMessages((prev) => {
+            if (prev.some((m) => m.id === incoming.id)) return prev;
+            return [incoming, ...prev];
+          });
         }
       })
       .on('broadcast', { event: 'reaction' }, (payload) => {
@@ -257,7 +261,7 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [groupId, bookId, user, currentPage, isHandRaised]);
+  }, [groupId, bookId, user?.id]);
 
   // Update presence track on page or hand raise change
   useEffect(() => {
@@ -271,6 +275,29 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
       });
     }
   }, [currentPage, isHandRaised, user]);
+
+  // Periodic Chat Sync Backup Poller (every 3 seconds for instant two-way chat)
+  useEffect(() => {
+    if (!groupId || !bookId) return;
+
+    const interval = setInterval(async () => {
+      try {
+        const freshMessages = await apiService.getGroupChatMessages(groupId, bookId);
+        if (freshMessages && freshMessages.length > 0) {
+          setLiveMessages((prev) => {
+            const map = new Map<string, LiveChatMessage>();
+            for (const m of prev) map.set(m.id, m);
+            for (const m of freshMessages) map.set(m.id, m);
+            return Array.from(map.values()).sort(
+              (a, b) => new Date(b.created_at || b.id).getTime() - new Date(a.created_at || a.id).getTime()
+            );
+          });
+        }
+      } catch {}
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [groupId, bookId]);
 
   // Render Canvas Page & Extract Text Content
   useEffect(() => {
