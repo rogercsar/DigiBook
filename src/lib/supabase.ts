@@ -858,11 +858,12 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
     }
   }
 
+  const deletedIds = new Set(getLocalStore<string[]>('deleted_book_ids', []));
   const DEFAULT_COVER = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
 
   if (!groupId) {
     for (const b of INITIAL_REAL_BOOKS) {
-      if (!bookMap.has(b.id)) {
+      if (!deletedIds.has(b.id) && !bookMap.has(b.id)) {
         const localMatch = localMap.get(b.id);
         bookMap.set(b.id, {
           ...b,
@@ -876,15 +877,17 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
   }
 
   const resultBooks = await Promise.all(
-    Array.from(bookMap.values()).map(async (b) => {
-      const { avg, count } = await getBookRatingSummary(b.id);
-      return {
-        ...b,
-        cover_url: (b.cover_url && b.cover_url.trim() !== '') ? b.cover_url : DEFAULT_COVER,
-        average_rating: avg,
-        total_reviews: count,
-      };
-    })
+    Array.from(bookMap.values())
+      .filter((b) => !deletedIds.has(b.id))
+      .map(async (b) => {
+        const { avg, count } = await getBookRatingSummary(b.id);
+        return {
+          ...b,
+          cover_url: (b.cover_url && b.cover_url.trim() !== '') ? b.cover_url : DEFAULT_COVER,
+          average_rating: avg,
+          total_reviews: count,
+        };
+      })
   );
 
   resultBooks.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
@@ -1043,6 +1046,11 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
 export async function deleteBook(id: string): Promise<void> {
   const localBooks = getLocalStore<Book[]>('books', []);
   setLocalStore('books', localBooks.filter((b) => b.id !== id));
+
+  const deletedIds = getLocalStore<string[]>('deleted_book_ids', []);
+  if (!deletedIds.includes(id)) {
+    setLocalStore('deleted_book_ids', [...deletedIds, id]);
+  }
 
   try {
     await supabase.from('group_books').delete().eq('book_id', id);
