@@ -123,17 +123,10 @@ export const GroupReader: React.FC<GroupReaderProps> = ({ user }) => {
           setIsCompleted(progress.is_completed || false);
         }
 
-        // Load Highlights, Notes & Chat History
-        try {
-          const [hl, nt, chatHistory] = await Promise.all([
-            apiService.getHighlights(fetchedBook.id, user.id),
-            apiService.getNotes(fetchedBook.id, user.id),
-            apiService.getGroupChatMessages(groupId, fetchedBook.id),
-          ]);
-          setHighlights(hl);
-          setNotes(nt);
-          setLiveMessages(chatHistory);
-        } catch {}
+        // Load Highlights, Notes & Chat History independently so missing DB table never breaks chat
+        apiService.getHighlights(fetchedBook.id, user.id).then((hl) => setHighlights(hl)).catch(() => {});
+        apiService.getNotes(fetchedBook.id, user.id).then((nt) => setNotes(nt)).catch(() => {});
+        apiService.getGroupChatMessages(groupId, fetchedBook.id).then((chatHistory) => setLiveMessages(chatHistory)).catch(() => {});
 
         if (!fetchedBook.file_url) {
           setRenderError('Endereço do PDF não encontrado.');

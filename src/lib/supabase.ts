@@ -1505,16 +1505,17 @@ export async function addGroupDiscussion(
 export async function getGroupChatMessages(groupId: string, bookId: string): Promise<LiveChatMessage[]> {
   let dbMessages: LiveChatMessage[] = [];
   try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('group_chat_messages')
       .select('*')
       .eq('group_id', groupId)
       .eq('book_id', bookId)
       .order('created_at', { ascending: false });
 
-    if (data && data.length > 0) {
+    if (!error && data && data.length > 0) {
       dbMessages = data.map((m: any) => ({
         ...m,
+        text: m.text || m.message || '',
         timestamp: new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
       }));
     }
@@ -1559,7 +1560,7 @@ export async function sendGroupChatMessage(msg: LiveChatMessage): Promise<LiveCh
       user_name: fullMsg.user_name,
       user_avatar: fullMsg.user_avatar,
       text: fullMsg.text,
-      page_number: fullMsg.page_number,
+      message: fullMsg.text,
       created_at: fullMsg.created_at,
     };
     await supabase.from('group_chat_messages').upsert([dbPayload], { onConflict: 'id' });

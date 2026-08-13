@@ -124,14 +124,8 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
   }, [id, user, navigate]);
 
   const loadHighlightsAndNotes = async (bId: string, uId: string) => {
-    try {
-      const [hlList, ntList] = await Promise.all([
-        apiService.getHighlights(bId, uId),
-        apiService.getNotes(bId, uId),
-      ]);
-      setHighlights(hlList);
-      setNotes(ntList);
-    } catch {}
+    apiService.getHighlights(bId, uId).then((hlList) => setHighlights(hlList)).catch(() => {});
+    apiService.getNotes(bId, uId).then((ntList) => setNotes(ntList)).catch(() => {});
   };
 
   // 2. Render Canvas Page & Extract Text Items Layer
@@ -270,9 +264,16 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
         return;
       }
 
-      if (e.key === 'Escape' && isZenMode) {
-        setIsZenMode(false);
-        return;
+      if (e.key === 'Escape') {
+        if (selectedTextPopup) {
+          setSelectedTextPopup(null);
+          window.getSelection()?.removeAllRanges();
+          return;
+        }
+        if (isZenMode) {
+          setIsZenMode(false);
+          return;
+        }
       }
 
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
@@ -413,10 +414,27 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
         <div
           style={{ left: selectedTextPopup.x, top: selectedTextPopup.y }}
           className="fixed z-[9999] -translate-x-1/2 bg-amber-500 text-black px-3.5 py-2 rounded-2xl font-bold text-xs shadow-2xl flex items-center gap-2 border border-amber-300 animate-scaleUp cursor-pointer hover:scale-105 transition-transform"
-          onClick={() => handleSaveSelectedHighlight(selectedTextPopup.text)}
         >
-          <Sparkles className="w-4 h-4 text-black fill-black" />
-          <span>📌 Grifar Texto Selecionado</span>
+          <button
+            type="button"
+            onClick={() => handleSaveSelectedHighlight(selectedTextPopup.text)}
+            className="flex items-center gap-2"
+          >
+            <Sparkles className="w-4 h-4 text-black fill-black" />
+            <span>📌 Grifar Texto Selecionado</span>
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedTextPopup(null);
+              window.getSelection()?.removeAllRanges();
+            }}
+            className="p-1 hover:bg-black/10 rounded-full text-black transition-colors"
+            title="Fechar (ESC)"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -466,6 +484,12 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
+            </div>
+
+            {/* READING TIMER BADGE IN HEADER */}
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-xs font-bold shadow-inner">
+              <Clock className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
+              <span>{formatReadingTime(readingSeconds)}</span>
             </div>
           </div>
 
