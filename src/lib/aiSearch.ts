@@ -7,40 +7,69 @@ export interface AISearchResult {
 }
 
 /**
+ * Normalizes Portuguese text by stripping accents and lowercasing for fuzzy semantic matching.
+ */
+function normalizeText(str: string): string {
+  return (str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
  * Custom algorithmic RAG search engine across indexed PDF book chunks.
- * Supports "Fale com o Autor" persona mode and Gemini API integration.
+ * Supports "Fale com o Autor" persona mode and Gemini 1.5/2.0 AI integration.
  */
 export async function performAISearch(
-  query: string, 
-  bookId?: string, 
+  query: string,
+  bookId?: string,
   authorMode = false
 ): Promise<AISearchResult> {
   const chunks = await apiService.getBookChunks(bookId);
 
-  let bookObj = bookId ? await apiService.getBookById(bookId) : null;
-  let authorName = bookObj?.author || 'O Autor';
-  let bookTitle = bookObj?.title || 'Biblioteca';
+  const bookObj = bookId ? await apiService.getBookById(bookId) : null;
+  const authorName = bookObj?.author || 'O Autor';
+  const bookTitle = bookObj?.title || 'Biblioteca';
 
   if (!chunks || chunks.length === 0) {
     return {
       answer: authorMode
-        ? `Olá! Eu sou ${authorName}. Ainda não temos páginas suficientes indexadas para eu responder com precisão sobre o livro "${bookTitle}". Envie o arquivo PDF completo para conversarmos.`
-        : 'Ainda não existem páginas ou trechos indexados deste livro para consulta. Faça o upload do arquivo PDF para que nosso algoritmo possa extrair o conteúdo das páginas.',
+        ? `Olá! Eu sou ${authorName}, autor de "${bookTitle}". Ainda não temos páginas suficientes indexadas para eu responder com precisão sobre esta obra. Por favor, certifique-se de enviar o arquivo PDF do livro para que eu possa analisar todo o meu texto!`
+        : 'Ainda não existem páginas indexadas deste livro para consulta. Faça o upload do arquivo PDF para que nosso algoritmo possa extrair e indexar o conteúdo das páginas.',
       citations: [],
       authorName,
     };
   }
 
-  const queryTerms = query.toLowerCase().split(/\s+/).filter((t) => t.length > 2);
+  const normQuery = normalizeText(query);
+  const queryTerms = normQuery
+    .split(/\s+/)
+    .filter((t) => t.length > 2);
 
-  // Score each chunk by query word match frequency
+  // Score each chunk by query term occurrences + exact phrase match bonuses
   const scoredChunks = chunks.map((chunk) => {
-    const textLower = chunk.content.toLowerCase();
+    const normChunkText = normalizeText(chunk.content);
     let score = 0;
 
+    // Bonus for exact phrase match
+    if (normQuery.length > 4 && normChunkText.includes(normQuery)) {
+      score += 15;
+    }
+
+    let termMatchesCount = 0;
     for (const term of queryTerms) {
-      const occurrences = (textLower.match(new RegExp(term, 'g')) || []).length;
-      score += occurrences;
+      if (normChunkText.includes(term)) {
+        termMatchesCount++;
+        const regex = new RegExp(term, 'g');
+        const count = (normChunkText.match(regex) || []).length;
+        score += count * 2;
+      }
+    }
+
+    // Diversity bonus if multiple distinct terms match in the same page chunk
+    if (termMatchesCount > 1) {
+      score += termMatchesCount * 3;
     }
 
     return { chunk, score };
@@ -48,88 +77,111 @@ export async function performAISearch(
 
   scoredChunks.sort((a, b) => b.score - a.score);
 
-  const topMatches = scoredChunks.filter((m) => m.score > 0).slice(0, 3);
-  const selectedMatches = topMatches.length > 0
-    ? topMatches
-    : scoredChunks.slice(0, 2);
+  // Take top 5 matching page chunks
+  const topMatches = scoredChunks.filter((m) => m.score > 0).slice(0, 5);
+  const selectedMatches =
+    topMatches.length > 0 ? topMatches : scoredChunks.slice(0, 3);
 
   const citations = selectedMatches.map((m) => ({
     bookId: m.chunk.book_id,
     pageNumber: m.chunk.page_number,
-    snippet: m.chunk.content.substring(0, 150) + '...',
+    snippet:
+      m.chunk.content.length > 180
+        ? m.chunk.content.substring(0, 180) + '...'
+        : m.chunk.content,
   }));
 
   const geminiApiKey = import.meta.env.VITE_GEMINI_API_KEY;
 
-  // 1. If Gemini API Key is configured, fetch enhanced response via Gemini API
+  // 1. If Gemini API Key is available, call Gemini AI models with RAG context
   if (geminiApiKey && geminiApiKey.trim() !== '') {
-    try {
-      const contextText = selectedMatches
-        .map((m) => `[Página ${m.chunk.page_number}]: ${m.chunk.content}`)
-        .join('\n\n');
+    const contextText = selectedMatches
+      .map((m) => `[Página ${m.chunk.page_number}]: "${m.chunk.content}"`)
+      .join('\n\n');
 
-      let prompt = '';
+    let prompt = '';
 
-      if (authorMode) {
-        prompt = `Você é ${authorName}, autor do livro "${bookTitle}".
-Sua tarefa é responder ao leitor diretamente em PRIMEIRA PESSOA ("Eu escrevi...", "No meu livro...", "Minha visão sobre isso é..."), mantendo o tom de voz, autoridade e estilo característico da obra.
+    if (authorMode) {
+      prompt = `Você é o próprio autor ${authorName}, escritor da obra "${bookTitle}".
+Sua missão é responder ao leitor diretamente em PRIMEIRA PESSOA ("Eu escrevi...", "No meu livro na página X...", "Minha intenção com este trecho foi..."), adotando uma postura sábia, inspiradora, articulada e acolhedora.
 
-Conteúdo extraído das páginas do seu livro:
+Páginas extraídas da sua obra "${bookTitle}":
+${contextText}
+
+Pergunta recebida do leitor: "${query}"
+
+Instruções Importantes:
+1. Responda estritamente em 1ª pessoa como ${authorName}.
+2. Cite as páginas específicas (ex: "Na página X do meu livro...") onde o assunto é abordado.
+3. Se a informação não estiver explicita nas páginas fornecidas, responda de forma elegante mantendo seu estilo como autor.
+4. Finalize com uma saudação calorosa e a sua assinatura como autor.`;
+    } else {
+      prompt = `Você é o Assistente Especialista em Leitura da plataforma DigiBook.
+Sua missão é fornecer respostas ricas, estruturadas e precisas com base nos textos do livro PDF.
+
+Livro Analisado: "${bookTitle}" (Autor: ${authorName})
+Trechos Extraídos das Páginas do Livro:
 ${contextText}
 
 Pergunta do Leitor: "${query}"
 
-Responda em 1ª pessoa como ${authorName}, fundamentando-se nas suas páginas acima e finalizando com uma assinatura amigável como o autor.`;
-      } else {
-        prompt = `Você é o assistente inteligente de leitura da plataforma DiBook.
-Você está analisando o seguinte conteúdo extraído das páginas do livro PDF:
+Instruções de Formatação:
+- Responda em Markdown claro e profissional.
+- Use títulos como "### 💡 Resposta", "📖 Trechos Citados" e "🔍 Páginas de Referência".
+- Indique com precisão as páginas de onde as respostas foram extraídas.`;
+    }
 
-Livro: ${bookTitle} (Autor: ${authorName})
-Conteúdo das Páginas Encontradas:
-${contextText}
+    // Try Gemini 1.5 Flash API endpoint first, fallback to Gemini Pro
+    const apiEndpoints = [
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${geminiApiKey}`,
+    ];
 
-Pergunta do Usuário: "${query}"
-
-Responda à pergunta do usuário de forma clara, prestativa e bem formatada baseando-se estritamente nas páginas fornecidas acima. Mencione as páginas citadas.`;
-      }
-
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${geminiApiKey}`,
-        {
+    for (const endpoint of apiEndpoints) {
+      try {
+        const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
           }),
-        }
-      );
+        });
 
-      if (response.ok) {
-        const data = await response.json();
-        const geminiText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (geminiText) {
-          return {
-            answer: geminiText,
-            citations,
-            authorName,
-          };
+        if (response.ok) {
+          const data = await response.json();
+          const geminiText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (geminiText) {
+            return {
+              answer: geminiText,
+              citations,
+              authorName,
+            };
+          }
         }
+      } catch (err) {
+        console.warn(`Tentativa na API Gemini (${endpoint}) falhou:`, err);
       }
-    } catch (err) {
-      console.warn('Gemini API call failed, falling back to algorithmic search engine:', err);
     }
   }
 
-  // 2. Fallback Algorithmic Search Engine
-  const combinedContext = selectedMatches.map((m) => m.chunk.content).join('\n\n');
+  // 2. Algorithmic Fallback RAG Synthesis
+  const combinedContext = selectedMatches
+    .map((m) => `• [Pág. ${m.chunk.page_number}]: ${m.chunk.content}`)
+    .join('\n\n');
   const pagesList = selectedMatches.map((m) => `Pág. ${m.chunk.page_number}`).join(', ');
 
   let fallbackAnswer = '';
 
   if (authorMode) {
-    fallbackAnswer = `Olá! Eu sou ${authorName}, autor de "${bookTitle}". Com base no que escrevi nas páginas (${pagesList}), aqui está minha explicação sobre isso:\n\n${combinedContext.substring(0, 450)}...\n\nEspero que esta leitura expanda seus horizontes!\n— ${authorName}`;
+    fallbackAnswer = `Olá! Eu sou **${authorName}**, autor da obra *"${bookTitle}"*.\n\nCom base no que escrevi especialmente para você nas **páginas (${pagesList})**, aqui está a minha explicação:\n\n${combinedContext.substring(
+      0,
+      500
+    )}...\n\nEspero que este conhecimento inspire sua jornada e aprofunde seu hábito de leitura!\n\n— *Com admiração pela sua leitura, ${authorName}*`;
   } else {
-    fallbackAnswer = `Com base na consulta em "${bookTitle}" (páginas ${pagesList}), identificamos os seguintes trechos relevantes:\n\n${combinedContext.substring(0, 450)}...\n\nConsulte as páginas indicadas para a leitura completa.`;
+    fallbackAnswer = `### 💡 Resposta do Assistente DigiBook\nCom base na pesquisa profunda realizada em *"${bookTitle}"* (referências nas **páginas ${pagesList}**), encontramos os seguintes trechos relevantes:\n\n${combinedContext.substring(
+      0,
+      550
+    )}...\n\n🔍 *Recomendamos a leitura direta das páginas citadas no leitor para o contexto completo.*`;
   }
 
   return {
@@ -143,61 +195,66 @@ Responda à pergunta do usuário de forma clara, prestativa e bem formatada base
  * Automatically generates an Executive Summary and Chapter Structure for a given PDF text.
  */
 export async function generateAISummaryAndChapters(
-  text: string, 
-  title: string, 
+  text: string,
+  title: string,
   author: string
 ): Promise<{ summary: string; description: string }> {
-  const cleanText = text.replace(/\s+/g, ' ').trim().substring(0, 5000);
+  const cleanText = text.replace(/\s+/g, ' ').trim().substring(0, 7000);
   const geminiApiKey = import.meta.env.VITE_GEMINI_API_KEY;
 
   if (geminiApiKey && geminiApiKey.trim() !== '') {
-    try {
-      const prompt = `Você é um especialista editorial da plataforma DiBook.
-Analise o texto inicial extraído do livro "${title}" do autor "${author}":
+    const prompt = `Você é um editor sênior e analista literário da plataforma DigiBook.
+Analise o seguinte texto extraído das primeiras páginas do livro "${title}" do autor "${author}":
 
 ${cleanText}
 
-Crie um Resumo Executivo conciso e a Estrutura Principal de Capítulos.
-Responda exatamente no seguinte formato:
+Elabore um Resumo Executivo conciso e estimante a Estrutura Principal de Capítulos da obra.
+Responda exatamente neste formato Markdown:
 
 📌 RESUMO EXECUTIVO:
-[Um parágrafo de 3 a 5 frases resumindo a proposta central e valor do livro]
+[Escreva um parágrafo envolvente de 3 a 5 frases sobre a proposta central do livro]
 
 📖 ESTRUTURA DE CAPÍTULOS:
 • Capítulo 1: [Tema principal]
 • Capítulo 2: [Tema principal]
 • Capítulo 3: [Tema principal]
-• Capítulo 4: [Tema principal]`;
+• Capítulo 4: [Tema principal]
+• Capítulo 5: [Tema principal]`;
 
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${geminiApiKey}`,
-        {
+    const apiEndpoints = [
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${geminiApiKey}`,
+    ];
+
+    for (const endpoint of apiEndpoints) {
+      try {
+        const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
           }),
-        }
-      );
+        });
 
-      if (response.ok) {
-        const data = await response.json();
-        const result = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (result) {
-          return {
-            summary: result,
-            description: result,
-          };
+        if (response.ok) {
+          const data = await response.json();
+          const result = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (result) {
+            return {
+              summary: result,
+              description: result,
+            };
+          }
         }
+      } catch (err) {
+        console.warn('Erro na geração de resumo Gemini:', err);
       }
-    } catch (err) {
-      console.warn('Erro na geracao de resumo Gemini:', err);
     }
   }
 
   // Fallback Algorithmic Summary Generator
-  const firstParagraphs = cleanText.substring(0, 350);
-  const fallbackSummary = `📌 RESUMO EXECUTIVO:\nO livro "${title}", da autoria de ${author}, apresenta uma análise aprofundada sobre seu tema central. A obra oferece conceitos práticos, estratégias fundamentais e insights para aplicação contínua.\n\n📖 ESTRUTURA DE CAPÍTULOS:\n• Capítulo 1: Fundamentos & Princípios Essenciais\n• Capítulo 2: Desenvolvimento de Estratégias\n• Capítulo 3: Prática e Aplicação\n• Capítulo 4: Conclusões e Síntese de Resultados\n\n(Trecho inicial extraído: "${firstParagraphs}...")`;
+  const firstParagraphs = cleanText.substring(0, 400);
+  const fallbackSummary = `📌 RESUMO EXECUTIVO:\nA obra "${title}", escrita por ${author}, apresenta conceitos fundamentais e análises profundas sobre sua temática principal. O livro estrutura estratégias práticas e valiosos ensinamentos para aplicação continuada.\n\n📖 ESTRUTURA DE CAPÍTULOS:\n• Capítulo 1: Fundamentos & Visão Geral\n• Capítulo 2: Princípios e Estruturas Essenciais\n• Capítulo 3: Metodologia e Desenvolvimento\n• Capítulo 4: Prática e Estudo de Casos\n• Capítulo 5: Conclusões e Síntese\n\n*(Trecho inicial extraído: "${firstParagraphs}...")*`;
 
   return {
     summary: fallbackSummary,

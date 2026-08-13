@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BarChart3,
@@ -11,6 +11,7 @@ import {
   CheckCircle,
   PieChart as PieIcon,
   ArrowLeft,
+  Loader2,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -23,6 +24,8 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
 import type { UserProfile, DashboardStats, Book } from '../types';
 import { apiService } from '../lib/supabase';
 import { CertificateModal } from '../components/CertificateModal';
@@ -34,11 +37,13 @@ interface ReportsProps {
 type PeriodFilter = 'month' | 'quarter' | 'year' | 'all';
 
 export const Reports: React.FC<ReportsProps> = ({ user }) => {
+  const reportRef = useRef<HTMLDivElement | null>(null);
   const [period, setPeriod] = useState<PeriodFilter>('month');
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [completedBooks, setCompletedBooks] = useState<Book[]>([]);
   const [selectedCertBook, setSelectedCertBook] = useState<Book | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
     async function loadReportData() {
@@ -98,8 +103,38 @@ export const Reports: React.FC<ReportsProps> = ({ user }) => {
     color: categoryColors[idx % categoryColors.length],
   }));
 
-  const handlePrintReport = () => {
-    window.print();
+  const handleExportPDF = async () => {
+    if (!reportRef.current || isExporting) return;
+    setIsExporting(true);
+
+    try {
+      const element = reportRef.current;
+      const canvas = await html2canvas(element, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#0c0e14',
+        logging: false,
+      });
+
+      const imgData = canvas.toDataURL('image/png', 1.0);
+      const imgWidth = 1200;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+      const pdf = new jsPDF({
+        orientation: imgHeight > imgWidth ? 'portrait' : 'landscape',
+        unit: 'px',
+        format: [imgWidth, imgHeight],
+        compress: true,
+      });
+
+      pdf.addImage(imgData, 'PNG', 0, 0, imgWidth, imgHeight, undefined, 'FAST');
+      const dateStr = new Date().toISOString().split('T')[0];
+      pdf.save(`Relatorio_Leitura_DigiBook_${dateStr}.pdf`);
+    } catch (err) {
+      console.error('Erro ao exportar relatorio em PDF:', err);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const totalReadingHours = stats?.totalReadingTimeMinutes
@@ -107,7 +142,7 @@ export const Reports: React.FC<ReportsProps> = ({ user }) => {
     : '0';
 
   return (
-    <div className="flex flex-col gap-8 pb-16 max-w-6xl mx-auto">
+    <div ref={reportRef} className="flex flex-col gap-8 pb-16 max-w-6xl mx-auto p-4 sm:p-6 bg-[#0b0d12] rounded-3xl">
       {/* HEADER TOOLBAR */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between glass-panel p-6 sm:p-8 rounded-3xl bg-[#131722] border border-white/10 shadow-xl gap-4">
         <div className="flex items-center gap-3">
@@ -171,11 +206,12 @@ export const Reports: React.FC<ReportsProps> = ({ user }) => {
           </div>
 
           <button
-            onClick={handlePrintReport}
-            className="px-4 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-2 border border-indigo-500/30 transition-all cursor-pointer"
+            onClick={handleExportPDF}
+            disabled={isExporting}
+            className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-bold text-xs flex items-center gap-2 border border-indigo-500/30 transition-all cursor-pointer disabled:opacity-50 shadow-lg shadow-indigo-500/20"
           >
-            <Download className="w-4 h-4" />
-            <span>Exportar Relatório</span>
+            {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+            <span>{isExporting ? 'Gerando PDF...' : 'Exportar Relatório em PDF'}</span>
           </button>
         </div>
       </div>

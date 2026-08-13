@@ -50,8 +50,8 @@ export async function parsePDFArrayBuffer(arrayBuffer: ArrayBuffer): Promise<Par
     console.warn('Could not generate cover thumbnail from PDF page 1:', err);
   }
 
-  // 2. Read up to 30 pages max for fast client-side indexing
-  const maxPagesToRead = Math.min(pagesCount, 30);
+  // 2. Read up to 200 pages max for comprehensive client-side indexing
+  const maxPagesToRead = Math.min(pagesCount, 200);
 
   for (let i = 1; i <= maxPagesToRead; i++) {
     try {
