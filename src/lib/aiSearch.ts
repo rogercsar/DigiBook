@@ -131,10 +131,10 @@ Instruções de Formatação:
 - Indique com precisão as páginas de onde as respostas foram extraídas.`;
     }
 
-    // Try Gemini 1.5 Flash API endpoint first, fallback to Gemini Pro
     const apiEndpoints = [
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`,
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${geminiApiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiApiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent?key=${geminiApiKey}`,
     ];
 
     for (const endpoint of apiEndpoints) {
