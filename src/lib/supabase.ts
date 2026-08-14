@@ -27,19 +27,7 @@ export const DEFAULT_GROUP_IMAGE = 'https://images.unsplash.com/photo-1522071820
 
 function setLocalStore<T>(key: string, value: T) {
   try {
-    let cleanValue = value;
-    if (key === 'books' && Array.isArray(value)) {
-      cleanValue = value.map((b: any) => {
-        if (b && b.cover_url && typeof b.cover_url === 'string' && b.cover_url.startsWith('data:image') && b.cover_url.length > 30000) {
-          return {
-            ...b,
-            cover_url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80',
-          };
-        }
-        return b;
-      }) as any;
-    }
-    const jsonStr = JSON.stringify(cleanValue);
+    const jsonStr = JSON.stringify(value);
     localStorage.setItem(`dibook_${key}`, jsonStr);
     localStorage.setItem(`digibook_${key}`, jsonStr);
   } catch (err) {
@@ -596,7 +584,80 @@ async function compressImageFile(file: File): Promise<string> {
   });
 }
 
+export async function uploadCoverToStorage(cover: File | string): Promise<string> {
+  const DEFAULT_COVER = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
+  if (!cover) return DEFAULT_COVER;
+
+  try {
+    let fileToUpload: File | Blob;
+    let fileExt = 'jpeg';
+
+    if (typeof cover === 'string') {
+      if (!cover.startsWith('data:image')) {
+        return cover; // Already a Public URL
+      }
+      // Convert Data URL (Base64) to Blob for fast Storage CDN hosting
+      const arr = cover.split(',');
+      const mimeMatch = arr[0].match(/:(.*?);/);
+      const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+      fileExt = mime.split('/')[1] || 'jpeg';
+      const bstr = atob(arr[1]);
+      let n = bstr.length;
+      const u8arr = new Uint8Array(n);
+      while (n--) {
+        u8arr[n] = bstr.charCodeAt(n);
+      }
+      fileToUpload = new Blob([u8arr], { type: mime });
+    } else {
+      const compressed = await compressImageFile(cover);
+      if (compressed && compressed.startsWith('data:image')) {
+        const arr = compressed.split(',');
+        const bstr = atob(arr[1]);
+        let n = bstr.length;
+        const u8arr = new Uint8Array(n);
+        while (n--) {
+          u8arr[n] = bstr.charCodeAt(n);
+        }
+        fileToUpload = new Blob([u8arr], { type: 'image/jpeg' });
+      } else {
+        fileToUpload = cover;
+      }
+      fileExt = cover.name.split('.').pop() || 'jpeg';
+    }
+
+    const fileName = `cover_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`;
+    const filePath = `covers/${fileName}`;
+
+    // Try 'book-covers' bucket first, fallback to 'books-pdf' bucket
+    const targetBuckets = ['book-covers', 'books-pdf'];
+
+    for (const bucketName of targetBuckets) {
+      try {
+        const { error } = await supabase.storage
+          .from(bucketName)
+          .upload(filePath, fileToUpload, { cacheControl: '3600', upsert: true });
+
+        if (!error) {
+          const { data } = supabase.storage.from(bucketName).getPublicUrl(filePath);
+          if (data?.publicUrl) {
+            return data.publicUrl;
+          }
+        }
+      } catch {}
+    }
+  } catch (err) {
+    console.warn('Erro ao subir imagem de capa para o Supabase Storage:', err);
+  }
+
+  // Preserve original base64 if storage is unconfigured/offline so cover is NEVER lost!
+  return typeof cover === 'string' ? cover : DEFAULT_COVER;
+}
+
 export async function uploadFileToStorage(file: File, folder = 'pdfs'): Promise<string> {
+  if (file.type.startsWith('image/')) {
+    return await uploadCoverToStorage(file);
+  }
+
   try {
     const fileExt = file.name.split('.').pop() || 'png';
     const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
@@ -616,10 +677,6 @@ export async function uploadFileToStorage(file: File, folder = 'pdfs'): Promise<
       }
     }
   } catch {}
-
-  if (file.type.startsWith('image/')) {
-    return await compressImageFile(file);
-  }
 
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -983,6 +1040,15 @@ export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promis
       .from('books')
       .upsert([cleanPayload])
       .select();
+
+    // Async background upload of base64 cover image to Supabase Storage bucket for high-speed CDN loading
+    if (newBook.cover_url && newBook.cover_url.startsWith('data:image')) {
+      uploadCoverToStorage(newBook.cover_url).then((publicUrl) => {
+        if (publicUrl && publicUrl !== newBook.cover_url) {
+          updateBook(newBook.id, { cover_url: publicUrl }).catch(() => {});
+        }
+      }).catch(() => {});
+    }
 
     if (!error && data && data.length > 0) {
       return data[0];

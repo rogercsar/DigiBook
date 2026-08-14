@@ -276,7 +276,11 @@ INSERT INTO storage.buckets (id, name, public)
 VALUES ('books-pdf', 'books-pdf', true)
 ON CONFLICT (id) DO NOTHING;
 
-CREATE POLICY "Public storage view policy" ON storage.objects FOR SELECT USING (bucket_id = 'books-pdf');
-CREATE POLICY "Public storage insert policy" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'books-pdf');
-CREATE POLICY "Public storage update policy" ON storage.objects FOR UPDATE USING (bucket_id = 'books-pdf');
-CREATE POLICY "Public storage delete policy" ON storage.objects FOR DELETE USING (bucket_id = 'books-pdf');
+INSERT INTO storage.buckets (id, name, public) 
+VALUES ('book-covers', 'book-covers', true)
+ON CONFLICT (id) DO NOTHING;
+
+CREATE POLICY "Public storage view policy" ON storage.objects FOR SELECT USING (bucket_id IN ('books-pdf', 'book-covers'));
+CREATE POLICY "Public storage insert policy" ON storage.objects FOR INSERT WITH CHECK (bucket_id IN ('books-pdf', 'book-covers'));
+CREATE POLICY "Public storage update policy" ON storage.objects FOR UPDATE USING (bucket_id IN ('books-pdf', 'book-covers'));
+CREATE POLICY "Public storage delete policy" ON storage.objects FOR DELETE USING (bucket_id IN ('books-pdf', 'book-covers'));
