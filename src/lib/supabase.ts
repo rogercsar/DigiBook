@@ -1533,7 +1533,13 @@ export async function createReadingGroup(
   try {
     await ensureProfileInDb(owner.id, owner.full_name, owner.avatar_url, owner.email);
     const dbGroupPayload = toDbReadingGroup(newGroup);
-    await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
+    const { error: upsertErr } = await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
+    if (upsertErr) {
+      console.warn('Aviso de coluna legada no DB para reading_groups, tentando fallback sem meeting_schedule/cover_url:', upsertErr);
+      delete dbGroupPayload.meeting_schedule;
+      delete dbGroupPayload.cover_url;
+      await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
+    }
     await saveGroupMemberToDb(newMember, newGroup);
   } catch (err) {
     console.warn('Erro ao inserir grupo no DB:', err);
@@ -1684,9 +1690,12 @@ export async function updateReadingGroup(groupId: string, updates: Partial<Readi
         .eq('id', groupId);
 
       if (updateErr) {
-        console.warn('Erro ao atualizar grupo com UPDATE no Supabase DB:', updateErr);
-        const fullPayload = toDbReadingGroup(updated);
-        await supabase.from('reading_groups').upsert([fullPayload], { onConflict: 'id' });
+        console.warn('Erro ao atualizar grupo no Supabase DB, tentando fallback sem meeting_schedule/cover_url:', updateErr);
+        delete dbPayload.meeting_schedule;
+        delete dbPayload.cover_url;
+        if (Object.keys(dbPayload).length > 0) {
+          await supabase.from('reading_groups').update(dbPayload).eq('id', groupId);
+        }
       }
     }
   } catch (err) {
@@ -2353,11 +2362,11 @@ export async function getBookChunks(bookId?: string): Promise<BookChunk[]> {
 export async function getUserBadges(userId: string): Promise<string[]> {
   const localBadges = getLocalStore<string[]>(`badges_${userId}`, []);
   try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('user_badges')
       .select('badge_code')
       .eq('user_id', userId);
-    if (data && data.length > 0) {
+    if (!error && data && data.length > 0) {
       const dbCodes = data.map((b) => b.badge_code);
       const merged = Array.from(new Set([...localBadges, ...dbCodes]));
       setLocalStore(`badges_${userId}`, merged);
