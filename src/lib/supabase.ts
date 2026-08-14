@@ -1627,18 +1627,47 @@ export async function updateReadingGroup(groupId: string, updates: Partial<Readi
   const idx = localGroups.findIndex((g) => g.id === groupId);
   let updated: ReadingGroup;
 
+  // Auto-upload base64 cover/image URLs to Supabase Storage CDN for fast loading
+  if (updates.cover_url && updates.cover_url.startsWith('data:image')) {
+    try {
+      const storageUrl = await uploadCoverToStorage(updates.cover_url);
+      if (storageUrl) updates.cover_url = storageUrl;
+    } catch {}
+  }
+
+  if (updates.image_url && updates.image_url.startsWith('data:image')) {
+    try {
+      const storageUrl = await uploadCoverToStorage(updates.image_url);
+      if (storageUrl) updates.image_url = storageUrl;
+    } catch {}
+  }
+
   if (idx >= 0) {
     updated = { ...localGroups[idx], ...updates };
     localGroups[idx] = updated;
     setLocalStore('groups', localGroups);
   } else {
-    updated = { id: groupId, ...updates } as ReadingGroup;
+    const existing = await getReadingGroupById(groupId);
+    updated = { ...(existing || {}), ...updates, id: groupId } as ReadingGroup;
     setLocalStore('groups', [updated, ...localGroups]);
   }
 
   try {
-    const dbPayload = toDbReadingGroup(updated);
-    await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
+    const dbPayload = toDbReadingGroup(updates);
+    delete dbPayload.id;
+
+    if (Object.keys(dbPayload).length > 0) {
+      const { error: updateErr } = await supabase
+        .from('reading_groups')
+        .update(dbPayload)
+        .eq('id', groupId);
+
+      if (updateErr) {
+        console.warn('Erro ao atualizar grupo com UPDATE no Supabase DB:', updateErr);
+        const fullPayload = toDbReadingGroup(updated);
+        await supabase.from('reading_groups').upsert([fullPayload], { onConflict: 'id' });
+      }
+    }
   } catch (err) {
     console.warn('Erro ao atualizar grupo no Supabase:', err);
   }
