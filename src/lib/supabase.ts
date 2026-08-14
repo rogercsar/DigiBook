@@ -360,6 +360,34 @@ const INITIAL_REAL_BOOKS: Book[] = [
     is_public: true,
     created_at: new Date(Date.now() - 86400000).toISOString(),
   },
+  {
+    id: 'bk_pai_rico',
+    title: 'Pai Rico, Pai Pobre',
+    author: 'Robert Kiyosaki',
+    category: 'Negócios & Carreira',
+    description: 'O que os ricos ensinam a seus filhos sobre dinheiro que os pobres e a classe média não ensinam!',
+    summary: 'O que os ricos ensinam a seus filhos sobre dinheiro que os pobres e a classe média não ensinam!',
+    cover_url: 'https://images.unsplash.com/photo-1553729459-efe14ef6055d?auto=format&fit=crop&w=600&q=80',
+    file_url: 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf',
+    pages_count: 336,
+    estimated_read_time_min: 90,
+    is_public: true,
+    created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
+  },
+  {
+    id: 'bk_clean_code',
+    title: 'Clean Code: Código Limpo',
+    author: 'Robert C. Martin',
+    category: 'Tecnologia',
+    description: 'Habilidades práticas do Agile Software Craftsmanship para escrever código legível, testável e de alta qualidade.',
+    summary: 'Habilidades práticas do Agile Software Craftsmanship para escrever código legível, testável e de alta qualidade.',
+    cover_url: 'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=600&q=80',
+    file_url: 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf',
+    pages_count: 464,
+    estimated_read_time_min: 150,
+    is_public: true,
+    created_at: new Date(Date.now() - 86400000 * 4).toISOString(),
+  },
 ];
 
 // STANDALONE API HELPER FUNCTIONS FOR MAXIMAL IMPORT RESILIENCE
@@ -1423,6 +1451,33 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
       };
     })
   );
+
+  if (resultGroups.length === 0) {
+    const demoGroup: ReadingGroup = {
+      id: 'grp_clube_oficial',
+      name: 'Clube dos Devoradores de Livros 📚',
+      description: 'Clube oficial de leitura e debates do DigiBook. Junte-se para discutir capítulos, compartilhar notas e bater metas de leitura!',
+      owner_id: userId,
+      invite_code: 'DIGIBOOK',
+      is_private: false,
+      image_url: DEFAULT_GROUP_IMAGE,
+      cover_url: DEFAULT_GROUP_COVER,
+      meeting_schedule: {
+        frequency: 'weekly',
+        days_of_week: ['Quinta-feira'],
+        meeting_time: '20:00',
+        notes: 'Encontros semanais de debate de capítulos'
+      },
+      created_at: new Date().toISOString(),
+      members_count: 1,
+      books_count: 2,
+    };
+
+    ensureGroupInDb(demoGroup).catch(() => {});
+    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+    setLocalStore('groups', [demoGroup, ...localGroups.filter((g) => g.id !== demoGroup.id)]);
+    return [demoGroup];
+  }
 
   return resultGroups;
 }
