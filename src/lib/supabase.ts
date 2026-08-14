@@ -252,11 +252,19 @@ export async function ensureBookInDb(book: Partial<Book>): Promise<void> {
 
 export async function syncLocalGroupDataToSupabase(): Promise<void> {
   try {
+    const currentUser = getLocalStore<UserProfile | null>('current_user', null);
+    if (currentUser && currentUser.id) {
+      await ensureProfileInDb(currentUser.id, currentUser.full_name, currentUser.avatar_url, currentUser.email);
+    }
+
     const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
     const localMembers = getLocalStore<GroupMember[]>('group_members', []);
     const localBooks = getLocalStore<Book[]>('books', []);
     const localGroupBooks = getLocalStore<any[]>('group_books', []);
     const localDiscussions = getLocalStore<GroupDiscussion[]>('discussions', []);
+    const localProgress = getLocalStore<ReadingProgress[]>('progress', []);
+    const localHighlights = getLocalStore<BookHighlight[]>('highlights', []);
+    const localNotes = getLocalStore<BookNote[]>('notes', []);
 
     for (const book of localBooks) {
       if (!book || !book.id || typeof book.id !== 'string' || book.id.startsWith('bk_stg_')) continue;
@@ -284,6 +292,27 @@ export async function syncLocalGroupDataToSupabase(): Promise<void> {
         await ensureProfileInDb(discussion.user_id, discussion.user_name, discussion.user_avatar);
         const dbPayload = toDbGroupDiscussion(discussion);
         await supabase.from('group_discussions').upsert([dbPayload], { onConflict: 'id' });
+      } catch {}
+    }
+
+    for (const prog of localProgress) {
+      if (!prog || !prog.user_id || !prog.book_id) continue;
+      try {
+        await saveReadingProgress(prog.user_id, prog.book_id, prog.current_page || 1, 0, prog.current_page || 1);
+      } catch {}
+    }
+
+    for (const hl of localHighlights) {
+      if (!hl || !hl.user_id || !hl.book_id || !hl.selected_text) continue;
+      try {
+        await addHighlight(hl.book_id, hl.user_id, hl.page_number || 1, hl.selected_text, hl.color || 'amber');
+      } catch {}
+    }
+
+    for (const nt of localNotes) {
+      if (!nt || !nt.user_id || !nt.book_id || !nt.note_text) continue;
+      try {
+        await addNote(nt.book_id, nt.user_id, nt.page_number || 1, nt.note_text);
       } catch {}
     }
   } catch (err) {
