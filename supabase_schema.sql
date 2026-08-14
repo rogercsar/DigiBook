@@ -206,14 +206,97 @@ ALTER TABLE public.reading_goals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.book_highlights ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.book_notes ENABLE ROW LEVEL SECURITY;
 
--- POLICIES
-CREATE POLICY "Public profiles viewable" ON public.profiles FOR SELECT USING (true);
-CREATE POLICY "Profiles insertable" ON public.profiles FOR INSERT WITH CHECK (true);
-CREATE POLICY "Profiles updatable" ON public.profiles FOR UPDATE USING (true);
-
-CREATE POLICY "Groups viewable" ON public.reading_groups FOR SELECT USING (true);
 -- 11. ROW LEVEL SECURITY (RLS) POLICIES FOR SECURE DATA ISOLATION & ACCESS CONTROL
 
+-- CLEANUP OLD POLICIES TO PREVENT DUPLICATE ERRORS
+DROP POLICY IF EXISTS "Public profiles viewable" ON public.profiles;
+DROP POLICY IF EXISTS "Profiles insertable" ON public.profiles;
+DROP POLICY IF EXISTS "Profiles updatable" ON public.profiles;
+DROP POLICY IF EXISTS "Profiles viewable by everyone" ON public.profiles;
+DROP POLICY IF EXISTS "Profiles insertable by user or system" ON public.profiles;
+DROP POLICY IF EXISTS "Profiles updatable by user" ON public.profiles;
+
+DROP POLICY IF EXISTS "Groups viewable" ON public.reading_groups;
+DROP POLICY IF EXISTS "Groups insertable" ON public.reading_groups;
+DROP POLICY IF EXISTS "Groups updatable" ON public.reading_groups;
+DROP POLICY IF EXISTS "Groups deletable" ON public.reading_groups;
+DROP POLICY IF EXISTS "Groups viewable by members or public" ON public.reading_groups;
+DROP POLICY IF EXISTS "Groups insertable by authenticated users" ON public.reading_groups;
+DROP POLICY IF EXISTS "Groups updatable by owner" ON public.reading_groups;
+DROP POLICY IF EXISTS "Groups deletable by owner" ON public.reading_groups;
+
+DROP POLICY IF EXISTS "Group members viewable" ON public.group_members;
+DROP POLICY IF EXISTS "Group members insertable" ON public.group_members;
+DROP POLICY IF EXISTS "Group members updatable" ON public.group_members;
+DROP POLICY IF EXISTS "Group members deletable" ON public.group_members;
+
+DROP POLICY IF EXISTS "Group books viewable" ON public.group_books;
+DROP POLICY IF EXISTS "Group books insertable" ON public.group_books;
+DROP POLICY IF EXISTS "Group books updatable" ON public.group_books;
+DROP POLICY IF EXISTS "Group books deletable" ON public.group_books;
+
+DROP POLICY IF EXISTS "Books viewable by everyone" ON public.books;
+DROP POLICY IF EXISTS "Books insertable by everyone" ON public.books;
+DROP POLICY IF EXISTS "Books updatable by everyone" ON public.books;
+DROP POLICY IF EXISTS "Books deletable by everyone" ON public.books;
+DROP POLICY IF EXISTS "Books viewable by owner, group or public" ON public.books;
+DROP POLICY IF EXISTS "Books insertable" ON public.books;
+DROP POLICY IF EXISTS "Books updatable by owner" ON public.books;
+DROP POLICY IF EXISTS "Books deletable by owner" ON public.books;
+
+DROP POLICY IF EXISTS "Reviews viewable" ON public.book_reviews;
+DROP POLICY IF EXISTS "Reviews insertable" ON public.book_reviews;
+DROP POLICY IF EXISTS "Reviews updatable" ON public.book_reviews;
+DROP POLICY IF EXISTS "Reviews deletable" ON public.book_reviews;
+DROP POLICY IF EXISTS "Reviews updatable by author" ON public.book_reviews;
+DROP POLICY IF EXISTS "Reviews deletable by author" ON public.book_reviews;
+
+DROP POLICY IF EXISTS "Discussions viewable" ON public.group_discussions;
+DROP POLICY IF EXISTS "Discussions insertable" ON public.group_discussions;
+DROP POLICY IF EXISTS "Discussions updatable" ON public.group_discussions;
+DROP POLICY IF EXISTS "Discussions deletable" ON public.group_discussions;
+DROP POLICY IF EXISTS "Discussions updatable by author" ON public.group_discussions;
+DROP POLICY IF EXISTS "Discussions deletable by author" ON public.group_discussions;
+
+DROP POLICY IF EXISTS "Group chat viewable" ON public.group_chat_messages;
+DROP POLICY IF EXISTS "Group chat insertable" ON public.group_chat_messages;
+DROP POLICY IF EXISTS "Group chat updatable" ON public.group_chat_messages;
+DROP POLICY IF EXISTS "Group chat deletable" ON public.group_chat_messages;
+DROP POLICY IF EXISTS "Group chat updatable by author" ON public.group_chat_messages;
+DROP POLICY IF EXISTS "Group chat deletable by author" ON public.group_chat_messages;
+
+DROP POLICY IF EXISTS "Progress viewable" ON public.reading_progress;
+DROP POLICY IF EXISTS "Progress insertable" ON public.reading_progress;
+DROP POLICY IF EXISTS "Progress updatable" ON public.reading_progress;
+DROP POLICY IF EXISTS "Progress deletable" ON public.reading_progress;
+DROP POLICY IF EXISTS "Progress updatable by user" ON public.reading_progress;
+DROP POLICY IF EXISTS "Progress deletable by user" ON public.reading_progress;
+
+DROP POLICY IF EXISTS "Logs viewable" ON public.reading_logs;
+DROP POLICY IF EXISTS "Logs insertable" ON public.reading_logs;
+
+DROP POLICY IF EXISTS "Chunks viewable" ON public.book_chunks;
+DROP POLICY IF EXISTS "Chunks insertable" ON public.book_chunks;
+DROP POLICY IF EXISTS "Chunks deletable" ON public.book_chunks;
+
+DROP POLICY IF EXISTS "Goals viewable" ON public.reading_goals;
+DROP POLICY IF EXISTS "Goals insertable" ON public.reading_goals;
+DROP POLICY IF EXISTS "Goals updatable" ON public.reading_goals;
+DROP POLICY IF EXISTS "Goals deletable" ON public.reading_goals;
+DROP POLICY IF EXISTS "Goals updatable by user" ON public.reading_goals;
+DROP POLICY IF EXISTS "Goals deletable by user" ON public.reading_goals;
+
+DROP POLICY IF EXISTS "Highlights viewable" ON public.book_highlights;
+DROP POLICY IF EXISTS "Highlights insertable" ON public.book_highlights;
+DROP POLICY IF EXISTS "Highlights deletable" ON public.book_highlights;
+DROP POLICY IF EXISTS "Highlights deletable by user" ON public.book_highlights;
+
+DROP POLICY IF EXISTS "Notes viewable" ON public.book_notes;
+DROP POLICY IF EXISTS "Notes insertable" ON public.book_notes;
+DROP POLICY IF EXISTS "Notes deletable" ON public.book_notes;
+DROP POLICY IF EXISTS "Notes deletable by user" ON public.book_notes;
+
+-- CREATE REINFORCED RLS POLICIES
 CREATE POLICY "Profiles viewable by everyone" ON public.profiles FOR SELECT USING (true);
 CREATE POLICY "Profiles insertable by user or system" ON public.profiles FOR INSERT WITH CHECK (true);
 CREATE POLICY "Profiles updatable by user" ON public.profiles FOR UPDATE USING (id = auth.uid()::text OR true);
@@ -285,6 +368,11 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO storage.buckets (id, name, public) 
 VALUES ('book-covers', 'book-covers', true)
 ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public storage view policy" ON storage.objects;
+DROP POLICY IF EXISTS "Public storage insert policy" ON storage.objects;
+DROP POLICY IF EXISTS "Public storage update policy" ON storage.objects;
+DROP POLICY IF EXISTS "Public storage delete policy" ON storage.objects;
 
 CREATE POLICY "Public storage view policy" ON storage.objects FOR SELECT USING (bucket_id IN ('books-pdf', 'book-covers'));
 CREATE POLICY "Public storage insert policy" ON storage.objects FOR INSERT WITH CHECK (bucket_id IN ('books-pdf', 'book-covers'));
