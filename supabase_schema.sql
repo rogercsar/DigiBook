@@ -378,3 +378,58 @@ CREATE POLICY "Public storage view policy" ON storage.objects FOR SELECT USING (
 CREATE POLICY "Public storage insert policy" ON storage.objects FOR INSERT WITH CHECK (bucket_id IN ('books-pdf', 'book-covers'));
 CREATE POLICY "Public storage update policy" ON storage.objects FOR UPDATE USING (bucket_id IN ('books-pdf', 'book-covers'));
 CREATE POLICY "Public storage delete policy" ON storage.objects FOR DELETE USING (bucket_id IN ('books-pdf', 'book-covers'));
+
+-- 12. READING CHALLENGES TABLE (DESAFIOS DO MÊS DOS CLUBES)
+CREATE TABLE IF NOT EXISTS public.reading_challenges (
+  id TEXT PRIMARY KEY,
+  group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT,
+  target_pages INTEGER NOT NULL DEFAULT 300,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  is_active BOOLEAN DEFAULT true,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 13. CHALLENGE PARTICIPANTS TABLE
+CREATE TABLE IF NOT EXISTS public.challenge_participants (
+  id TEXT PRIMARY KEY,
+  challenge_id TEXT REFERENCES public.reading_challenges(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  user_name TEXT NOT NULL,
+  user_avatar TEXT,
+  pages_read INTEGER DEFAULT 0,
+  last_updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  UNIQUE(challenge_id, user_id)
+);
+
+-- 14. USER BADGES TABLE (CONQUISTAS DESTRAVADAS)
+CREATE TABLE IF NOT EXISTS public.user_badges (
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
+  badge_code TEXT NOT NULL,
+  unlocked_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  UNIQUE(user_id, badge_code)
+);
+
+-- RLS POLICIES FOR CHALLENGES & BADGES
+ALTER TABLE public.reading_challenges ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.challenge_participants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_badges ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Challenges viewable" ON public.reading_challenges;
+DROP POLICY IF EXISTS "Challenges manageable" ON public.reading_challenges;
+DROP POLICY IF EXISTS "Participants viewable" ON public.challenge_participants;
+DROP POLICY IF EXISTS "Participants manageable" ON public.challenge_participants;
+DROP POLICY IF EXISTS "User badges viewable" ON public.user_badges;
+DROP POLICY IF EXISTS "User badges manageable" ON public.user_badges;
+
+CREATE POLICY "Challenges viewable" ON public.reading_challenges FOR SELECT USING (true);
+CREATE POLICY "Challenges manageable" ON public.reading_challenges FOR ALL USING (true);
+
+CREATE POLICY "Participants viewable" ON public.challenge_participants FOR SELECT USING (true);
+CREATE POLICY "Participants manageable" ON public.challenge_participants FOR ALL USING (true);
+
+CREATE POLICY "User badges viewable" ON public.user_badges FOR SELECT USING (true);
+CREATE POLICY "User badges manageable" ON public.user_badges FOR ALL USING (true);

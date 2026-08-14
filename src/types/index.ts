@@ -198,3 +198,67 @@ export interface DashboardStats {
   totalReadingGroups?: number;
   streak?: ReadingStreak;
 }
+
+export interface Badge {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: 'reading' | 'streak' | 'social' | 'ai' | 'notes';
+  target_value: number;
+}
+
+export interface UserBadge {
+  id: string;
+  user_id: string;
+  badge_code: string;
+  unlocked_at: string;
+}
+
+export interface QuoteCardConfig {
+  quote: string;
+  bookTitle: string;
+  author: string;
+  pageNumber?: number;
+  coverUrl?: string;
+  theme: 'neon' | 'sepia' | 'gold' | 'minimal';
+  format: 'story' | 'feed';
+}
+
+export interface ReadingChallenge {
+  id: string;
+  group_id: string;
+  title: string;
+  description?: string;
+  target_pages: number;
+  start_date: string;
+  end_date: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface ChallengeParticipant {
+  id: string;
+  challenge_id: string;
+  user_id: string;
+  user_name: string;
+  user_avatar?: string;
+  pages_read: number;
+  last_updated_at: string;
+}
+
+export interface QuizQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctOptionIndex: number;
+  explanation: string;
+}
+
+export interface QuizResult {
+  bookId: string;
+  score: number;
+  totalQuestions: number;
+  completedAt: string;
+}

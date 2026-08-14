@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { 
   ArrowLeft, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Clock,
   Maximize, Minimize, Eye, Bookmark, Plus, Trash2, X, Sparkles, Award,
-  BookOpen, FileText, Minus
+  BookOpen, FileText, Minus, Volume2, Brain
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -12,6 +12,9 @@ import { apiService } from '../lib/supabase';
 import { formatReadingTime } from '../lib/pdfUtils';
 import confetti from 'canvas-confetti';
 import { CertificateModal } from '../components/CertificateModal';
+import { AudiobookPlayer } from '../components/AudiobookPlayer';
+import { QuoteCardModal } from '../components/QuoteCardModal';
+import { BookQuizModal } from '../components/BookQuizModal';
 
 // Configure PDF.js worker locally via Vite asset URL
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -61,6 +64,10 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
   const [notes, setNotes] = useState<BookNote[]>([]);
   const [newNoteInput, setNewNoteInput] = useState('');
   const [newHighlightInput, setNewHighlightInput] = useState('');
+  const [showAudioPlayer, setShowAudioPlayer] = useState(false);
+  const [showQuoteModal, setShowQuoteModal] = useState(false);
+  const [quoteForCard, setQuoteForCard] = useState('');
+  const [showQuizModal, setShowQuizModal] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const renderTaskRef = useRef<any>(null);
@@ -73,6 +80,13 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
   useEffect(() => {
     secondsRef.current = readingSeconds;
   }, [readingSeconds]);
+
+  // Unlock 'first_read' badge when user reads
+  useEffect(() => {
+    if (user?.id) {
+      apiService.unlockUserBadge(user.id, 'first_read').catch(() => {});
+    }
+  }, [user]);
 
   // 1. Fetch Book & Load PDF Document
   useEffect(() => {
@@ -619,6 +633,30 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
               </div>
             )}
 
+            {/* AUDIOBOOK PLAYER BUTTON */}
+            <button
+              onClick={() => setShowAudioPlayer(!showAudioPlayer)}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                showAudioPlayer
+                  ? 'bg-indigo-500 text-white border-indigo-400 shadow-md shadow-indigo-500/20'
+                  : 'bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border-indigo-500/30'
+              }`}
+              title="Ouvir em Voz Alta (Audiobook IA)"
+            >
+              <Volume2 className="w-4 h-4 text-indigo-400" />
+              <span className="hidden sm:inline">Audiobook</span>
+            </button>
+
+            {/* QUIZ & RETENCAO BUTTON */}
+            <button
+              onClick={() => setShowQuizModal(true)}
+              className="px-3 py-1.5 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+              title="Quiz & Retenção por IA"
+            >
+              <Brain className="w-4 h-4 text-purple-400" />
+              <span className="hidden sm:inline">Quiz IA</span>
+            </button>
+
             {/* CERTIFICATE BUTTON */}
             <button
               onClick={() => setIsCertModalOpen(true)}
@@ -885,6 +923,16 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
                               Ir para pág
                             </button>
                             <button
+                              onClick={() => {
+                                setQuoteForCard(hl.selected_text);
+                                setShowQuoteModal(true);
+                              }}
+                              className="text-amber-400 hover:text-amber-300 font-bold"
+                              title="Gerar Cartão de Citação Estilizado"
+                            >
+                              🎨 Cartão
+                            </button>
+                            <button
                               onClick={() => handleDeleteHighlight(hl.id)}
                               className="text-gray-400 hover:text-red-400"
                             >
@@ -1004,6 +1052,37 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
         category={book?.category}
         pagesCount={book?.pages_count}
       />
+
+      {/* AUDIOBOOK PLAYER */}
+      {showAudioPlayer && (
+        <AudiobookPlayer
+          paragraphs={pageParagraphs}
+          bookTitle={book?.title}
+          onClose={() => setShowAudioPlayer(false)}
+        />
+      )}
+
+      {/* QUOTE CARD MODAL */}
+      {showQuoteModal && (
+        <QuoteCardModal
+          quote={quoteForCard || (highlights[0]?.selected_text || 'Uma excelente leitura transforma a mente e abre novas perspectivas.')}
+          bookTitle={book?.title || 'Livro Digital'}
+          author={book?.author || 'Autor'}
+          pageNumber={currentPage}
+          coverUrl={book?.cover_url}
+          onClose={() => setShowQuoteModal(false)}
+        />
+      )}
+
+      {/* BOOK QUIZ MODAL */}
+      {showQuizModal && (
+        <BookQuizModal
+          bookTitle={book?.title || 'Livro Digital'}
+          author={book?.author || 'Autor'}
+          bookText={pageParagraphs.join(' ')}
+          onClose={() => setShowQuizModal(false)}
+        />
+      )}
     </div>
   );
 };

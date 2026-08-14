@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen, Clock, Sparkles, TrendingUp, BookCheck, ArrowRight, Play, Flame, Users, Target, CheckCircle, ChevronRight } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { Trophy } from 'lucide-react';
 import { StatCard } from '../components/StatCard';
 import { BookCard } from '../components/BookCard';
+import { BadgesModal } from '../components/BadgesModal';
 import type { Book, DashboardStats, UserProfile, ReadingGoal } from '../types';
 import { apiService } from '../lib/supabase';
 
@@ -15,6 +17,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [goals, setGoals] = useState<ReadingGoal[]>([]);
+  const [unlockedBadges, setUnlockedBadges] = useState<string[]>([]);
+  const [showBadgesModal, setShowBadgesModal] = useState(false);
 
   useEffect(() => {
     async function loadData() {
@@ -85,13 +89,23 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
             </p>
           </div>
 
-          <Link
-            to="/upload"
-            className="px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs shadow-xl shadow-amber-500/20 flex items-center gap-2 transition-all shrink-0 cursor-pointer"
-          >
-            <BookOpen className="w-4 h-4 text-black" />
-            <span>Adicionar Novo Livro PDF</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              onClick={() => setShowBadgesModal(true)}
+              className="px-4 py-3 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-lg"
+            >
+              <Trophy className="w-4 h-4 text-amber-400" />
+              <span>Conquistas ({unlockedBadges.length}/7)</span>
+            </button>
+
+            <Link
+              to="/upload"
+              className="px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs shadow-xl shadow-amber-500/20 flex items-center gap-2 transition-all shrink-0 cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 text-black" />
+              <span>Adicionar Novo Livro PDF</span>
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -360,6 +374,19 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
           ))}
         </div>
       </div>
+
+      {/* BADGES MODAL */}
+      {showBadgesModal && (
+        <BadgesModal
+          unlockedBadgeCodes={unlockedBadges}
+          onClose={() => setShowBadgesModal(false)}
+          userStats={{
+            totalPagesRead: stats?.totalReadingTimeMinutes ? Math.round(stats.totalReadingTimeMinutes * 1.5) : 0,
+            streakDays: streak?.currentStreak || 0,
+            certificatesCount: stats?.booksReadThisMonth || 0,
+          }}
+        />
+      )}
 
     </div>
   );

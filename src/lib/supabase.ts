@@ -2,7 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 import type { 
   Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk, 
   ReadingGoal, BookHighlight, BookNote, ReadingStreak, BookReview, ReadingGroup, 
-  GroupMember, GroupDiscussion, GroupMeetingSchedule, LiveChatMessage 
+  GroupMember, GroupDiscussion, GroupMeetingSchedule, LiveChatMessage,
+  ReadingChallenge, ChallengeParticipant
 } from '../types';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
@@ -407,6 +408,26 @@ export async function login(email: string, password: string): Promise<UserProfil
   return userProfile;
 }
 
+export async function logout(): Promise<void> {
+  try {
+    await supabase.auth.signOut();
+  } catch (err) {
+    console.warn('Erro ao encerrar sessão no Supabase:', err);
+  }
+  setLocalStore('current_user', null);
+  localStorage.removeItem('dibook_current_user');
+  localStorage.removeItem('digibook_current_user');
+}
+
+export async function searchBooks(query: string): Promise<Book[]> {
+  const books = await getBooks();
+  if (!query || !query.trim()) return books;
+  const q = query.toLowerCase().trim();
+  return books.filter(
+    (b) => b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) || b.category.toLowerCase().includes(q)
+  );
+}
+
 export async function sendPasswordResetEmail(email: string): Promise<void> {
   const cleanEmail = email.trim();
   if (!cleanEmail) {
@@ -534,13 +555,7 @@ export async function updateProfile(userProfile: UserProfile): Promise<UserProfi
   return userProfile;
 }
 
-export async function logout(): Promise<void> {
-  try {
-    await supabase.auth.signOut();
-  } catch {}
-  localStorage.removeItem('dibook_current_user');
-  localStorage.removeItem('digibook_current_user');
-}
+
 
 async function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve) => {
@@ -2329,24 +2344,162 @@ export async function getBookChunks(bookId?: string): Promise<BookChunk[]> {
   return Array.from(chunkMap.values());
 }
 
-// BACKWARD COMPATIBLE APISERVICE OBJECT
+export async function getUserBadges(userId: string): Promise<string[]> {
+  const localBadges = getLocalStore<string[]>(`badges_${userId}`, []);
+  try {
+    const { data } = await supabase
+      .from('user_badges')
+      .select('badge_code')
+      .eq('user_id', userId);
+    if (data && data.length > 0) {
+      const dbCodes = data.map((b) => b.badge_code);
+      const merged = Array.from(new Set([...localBadges, ...dbCodes]));
+      setLocalStore(`badges_${userId}`, merged);
+      return merged;
+    }
+  } catch {}
+  return localBadges;
+}
+
+export async function unlockUserBadge(userId: string, badgeCode: string): Promise<string[]> {
+  const current = await getUserBadges(userId);
+  if (current.includes(badgeCode)) return current;
+
+  const updated = [...current, badgeCode];
+  setLocalStore(`badges_${userId}`, updated);
+
+  try {
+    await supabase.from('user_badges').upsert([
+      {
+        id: `ub_${userId}_${badgeCode}`,
+        user_id: userId,
+        badge_code: badgeCode,
+        unlocked_at: new Date().toISOString(),
+      },
+    ], { onConflict: 'user_id,badge_code' });
+  } catch {}
+
+  return updated;
+}
+
+export async function getGroupChallenge(groupId: string): Promise<{ challenge: ReadingChallenge | null; participants: ChallengeParticipant[] }> {
+  let challenge: ReadingChallenge | null = getLocalStore<ReadingChallenge | null>(`challenge_${groupId}`, null);
+  let participants: ChallengeParticipant[] = getLocalStore<ChallengeParticipant[]>(`participants_${groupId}`, []);
+
+  try {
+    const { data: chData } = await supabase
+      .from('reading_challenges')
+      .select('*')
+      .eq('group_id', groupId)
+      .eq('is_active', true)
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    if (chData && chData.length > 0) {
+      challenge = chData[0];
+      setLocalStore(`challenge_${groupId}`, challenge);
+
+      const { data: pData } = await supabase
+        .from('challenge_participants')
+        .select('*')
+        .eq('challenge_id', challenge!.id)
+        .order('pages_read', { ascending: false });
+
+      if (pData) {
+        participants = pData;
+        setLocalStore(`participants_${groupId}`, participants);
+      }
+    }
+  } catch {}
+
+  return { challenge, participants };
+}
+
+export async function createGroupChallenge(
+  groupId: string,
+  title: string,
+  targetPages: number,
+  endDate: string
+): Promise<ReadingChallenge> {
+  const newChallenge: ReadingChallenge = {
+    id: 'ch_' + Date.now().toString(36),
+    group_id: groupId,
+    title,
+    target_pages: targetPages,
+    start_date: new Date().toISOString().split('T')[0],
+    end_date: endDate,
+    is_active: true,
+    created_at: new Date().toISOString(),
+  };
+
+  setLocalStore(`challenge_${groupId}`, newChallenge);
+  setLocalStore(`participants_${groupId}`, []);
+
+  try {
+    await supabase.from('reading_challenges').insert([newChallenge]);
+  } catch {}
+
+  return newChallenge;
+}
+
+export async function updateChallengeProgress(
+  groupId: string,
+  user: UserProfile,
+  pagesReadDelta: number
+): Promise<void> {
+  const { challenge, participants } = await getGroupChallenge(groupId);
+  if (!challenge || !user) return;
+
+  const idx = participants.findIndex((p) => p.user_id === user.id);
+  let pRecord: ChallengeParticipant;
+
+  if (idx >= 0) {
+    pRecord = {
+      ...participants[idx],
+      pages_read: participants[idx].pages_read + pagesReadDelta,
+      last_updated_at: new Date().toISOString(),
+    };
+    participants[idx] = pRecord;
+  } else {
+    pRecord = {
+      id: 'cp_' + Date.now().toString(36),
+      challenge_id: challenge.id,
+      user_id: user.id,
+      user_name: user.full_name,
+      user_avatar: user.avatar_url,
+      pages_read: pagesReadDelta,
+      last_updated_at: new Date().toISOString(),
+    };
+    participants.push(pRecord);
+  }
+
+  setLocalStore(`participants_${groupId}`, participants);
+
+  try {
+    await supabase.from('challenge_participants').upsert([pRecord], { onConflict: 'challenge_id,user_id' });
+  } catch {}
+}
+
 export const apiService = {
-  getCategories,
-  addCategory,
   getCurrentUser,
   login,
   register,
+  logout,
   sendPasswordResetEmail,
   updatePassword,
   updateProfile,
-  logout,
+  updateUserProfile: updateProfile,
   uploadFileToStorage,
   uploadPDFToStorage,
+  uploadCoverToStorage,
+  getCategories,
+  addCategory,
   getBooks,
   getBookById,
   addBook,
   updateBook,
   deleteBook,
+  searchBooks,
   getBookReviews,
   getBookRatingSummary,
   saveBookReview,
@@ -2389,4 +2542,9 @@ export const apiService = {
   ensureProfileInDb,
   ensureGroupInDb,
   ensureBookInDb,
+  getUserBadges,
+  unlockUserBadge,
+  getGroupChallenge,
+  createGroupChallenge,
+  updateChallengeProgress,
 };

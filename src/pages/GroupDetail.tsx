@@ -1,12 +1,13 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
-  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2, Edit3, Trash2, Save, AlertCircle, UserPlus, Image as ImageIcon, Calendar, Clock, Video, ExternalLink, AtSign, Bell 
+  Users, ShieldCheck, Copy, Check, Plus, BookOpen, MessageSquare, Send, ArrowLeft, Upload, X, Globe, Link2, Edit3, Trash2, Save, AlertCircle, UserPlus, Image as ImageIcon, Calendar, Clock, Video, ExternalLink, AtSign, Bell, Trophy 
 } from 'lucide-react';
-import type { Book, GroupDiscussion, GroupMember, GroupMeetingSchedule, ReadingGroup, UserProfile } from '../types';
+import type { Book, GroupDiscussion, GroupMember, GroupMeetingSchedule, ReadingGroup, UserProfile, ReadingChallenge, ChallengeParticipant } from '../types';
 import { apiService, parseMeetingSchedule, formatScheduleSummary } from '../lib/supabase';
 import { parsePDFFile } from '../lib/pdfUtils';
 import { generateAISummaryAndChapters } from '../lib/aiSearch';
+import { GroupChallengeCard } from '../components/GroupChallengeCard';
 
 interface GroupDetailProps {
   user: UserProfile | null;
@@ -32,8 +33,11 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
   const [publicBooks, setPublicBooks] = useState<Book[]>([]);
   const [discussions, setDiscussions] = useState<GroupDiscussion[]>([]);
 
-  const [activeTab, setActiveTab] = useState<'books' | 'wall' | 'members' | 'agenda'>('books');
+  const [activeTab, setActiveTab] = useState<'books' | 'wall' | 'members' | 'agenda' | 'challenge'>('books');
   const [isLoading, setIsLoading] = useState(true);
+
+  const [challenge, setChallenge] = useState<ReadingChallenge | null>(null);
+  const [participants, setParticipants] = useState<ChallengeParticipant[]>([]);
 
   // Edit / Delete Group States
   const [showEditModal, setShowEditModal] = useState(false);
@@ -118,6 +122,22 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
     }
     loadGroupData();
   }, [id, user]);
+
+  useEffect(() => {
+    if (id) {
+      apiService.getGroupChallenge(id).then(({ challenge, participants }) => {
+        setChallenge(challenge);
+        setParticipants(participants);
+      });
+    }
+  }, [id]);
+
+  const handleCreateChallenge = async (title: string, targetPages: number, endDate: string) => {
+    if (!id) return;
+    const newCh = await apiService.createGroupChallenge(id, title, targetPages, endDate);
+    setChallenge(newCh);
+    setParticipants([]);
+  };
 
   const populateEditState = (grp: ReadingGroup) => {
     setEditGroupName(grp.name);
@@ -585,6 +605,16 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
           <Users className="w-4 h-4" />
           <span>Membros ({members.length})</span>
         </button>
+
+        <button
+          onClick={() => setActiveTab('challenge')}
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
+            activeTab === 'challenge' ? 'bg-amber-500 text-black shadow-md' : 'text-gray-400 hover:text-white'
+          }`}
+        >
+          <Trophy className="w-4 h-4" />
+          <span>Desafio do Mês</span>
+        </button>
       </div>
 
       {/* TAB 1: GROUP BOOKS */}
@@ -989,6 +1019,16 @@ export const GroupDetail: React.FC<GroupDetailProps> = ({ user }) => {
             ))}
           </div>
         </div>
+      )}
+
+      {/* TAB 5: READ-A-THON CHALLENGE */}
+      {activeTab === 'challenge' && (
+        <GroupChallengeCard
+          challenge={challenge}
+          participants={participants}
+          isOwner={isOwner}
+          onCreateChallenge={handleCreateChallenge}
+        />
       )}
 
       {/* EDIT GROUP MODAL WITH SCHEDULE */}
