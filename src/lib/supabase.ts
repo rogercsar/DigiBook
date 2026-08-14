@@ -1110,6 +1110,20 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
     updatedBook.cover_url = DEFAULT_COVER;
   }
 
+  if (updates.cover_url && updates.cover_url.startsWith('data:image')) {
+    try {
+      const publicUrl = await uploadCoverToStorage(updates.cover_url);
+      if (publicUrl) {
+        updates.cover_url = publicUrl;
+        updatedBook.cover_url = publicUrl;
+        if (idx >= 0) {
+          localBooks[idx].cover_url = publicUrl;
+          setLocalStore('books', localBooks);
+        }
+      }
+    } catch {}
+  }
+
   if (updates.category) {
     await addCategory(updates.category);
   }
