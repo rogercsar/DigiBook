@@ -83,8 +83,19 @@ export const BookDetail: React.FC<BookDetailProps> = ({ user }) => {
 
     setIsUploadingPhoto(true);
     try {
-      const uploadedUrl = await apiService.uploadFileToStorage(file, 'covers');
-      setEditCoverUrl(uploadedUrl);
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const dataUrl = event.target?.result as string;
+        if (dataUrl) {
+          setEditCoverUrl(dataUrl);
+        }
+      };
+      reader.readAsDataURL(file);
+
+      const uploadedUrl = await apiService.uploadCoverToStorage(file);
+      if (uploadedUrl && !uploadedUrl.startsWith('data:image')) {
+        setEditCoverUrl(uploadedUrl);
+      }
     } catch (err) {
       console.error('Erro ao enviar foto de capa:', err);
     } finally {

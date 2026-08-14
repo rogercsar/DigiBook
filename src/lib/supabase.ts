@@ -6,8 +6,14 @@ import type {
   ReadingChallenge, ChallengeParticipant
 } from '../types';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+const supabaseUrl =
+  import.meta.env.VITE_SUPABASE_URL ||
+  import.meta.env.ITE_SUPABASE_URL ||
+  'https://bcritcsxbbxbkgbqzuhx.supabase.co';
+
+const supabaseAnonKey =
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
+  'sb_publishable_-enVgDFrQ8GN6ABEYpuAPg_KXmb33lZ';
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
