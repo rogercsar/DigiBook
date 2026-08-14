@@ -810,13 +810,21 @@ export async function linkBookToGroup(groupId: string, bookId: string): Promise<
 
     const localBooks = getLocalStore<Book[]>('books', []);
     const parentBook = localBooks.find((b) => b.id === bookId);
-    if (parentBook) await ensureBookInDb(parentBook);
+    if (parentBook) {
+      await ensureBookInDb(parentBook);
+    } else {
+      const { data: dbBook } = await supabase.from('books').select('id').eq('id', bookId).maybeSingle();
+      if (!dbBook) {
+        setLocalStore('group_books', localGroupBooks.filter((gb) => !(gb.group_id === groupId && gb.book_id === bookId)));
+        return;
+      }
+    }
 
     const dbPayload = toDbGroupBook(linkObj);
     const { error: linkErr } = await supabase
       .from('group_books')
       .upsert([dbPayload], { onConflict: 'group_id,book_id', ignoreDuplicates: true });
-    if (linkErr && linkErr.code !== '23505' && (linkErr as any).status !== 409) {
+    if (linkErr && linkErr.code !== '23505' && linkErr.code !== '23503' && (linkErr as any).status !== 409) {
       console.warn('Aviso ao inserir em group_books no Supabase:', linkErr);
     }
   } catch (err) {
@@ -1135,30 +1143,26 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
   }
 
   try {
-    const updatePayload = toDbBook(updates);
-    delete updatePayload.id;
-    delete updatePayload.user_id;
-    delete updatePayload.group_id;
+    if (updatedBook.user_id) {
+      await ensureProfileInDb(updatedBook.user_id);
+    }
+    const dbPayload = toDbBook(updatedBook);
+    const { data: upsertData } = await supabase
+      .from('books')
+      .upsert([dbPayload], { onConflict: 'id' })
+      .select();
 
-    if (Object.keys(updatePayload).length > 0) {
-      const { data: updateData } = await supabase
-        .from('books')
-        .update(updatePayload)
-        .eq('id', id)
-        .select();
-
-      if (updateData && updateData.length > 0) {
-        const mergedResult = { ...updatedBook, ...updateData[0] };
-        const latestLocal = getLocalStore<Book[]>('books', []);
-        const indexInLatest = latestLocal.findIndex((b) => b.id === id);
-        if (indexInLatest >= 0) {
-          latestLocal[indexInLatest] = mergedResult;
-        } else {
-          latestLocal.unshift(mergedResult);
-        }
-        setLocalStore('books', latestLocal);
-        return mergedResult;
+    if (upsertData && upsertData.length > 0) {
+      const mergedResult = { ...updatedBook, ...upsertData[0] };
+      const latestLocal = getLocalStore<Book[]>('books', []);
+      const indexInLatest = latestLocal.findIndex((b) => b.id === id);
+      if (indexInLatest >= 0) {
+        latestLocal[indexInLatest] = mergedResult;
+      } else {
+        latestLocal.unshift(mergedResult);
       }
+      setLocalStore('books', latestLocal);
+      return mergedResult;
     }
   } catch (err) {
     console.warn('Aviso ao atualizar livro no DB:', err);
