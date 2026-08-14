@@ -1294,19 +1294,45 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
   for (const dbG of dbGroups) {
     const localG = groupMap.get(dbG.id);
 
-    const mergedCover =
-      dbG.cover_url && dbG.cover_url.trim() !== ''
-        ? dbG.cover_url
-        : localG?.cover_url && localG.cover_url.trim() !== ''
-        ? localG.cover_url
-        : DEFAULT_GROUP_COVER;
+    const localHasCustomCover =
+      localG?.cover_url &&
+      localG.cover_url.trim() !== '' &&
+      localG.cover_url !== DEFAULT_GROUP_COVER;
 
-    const mergedImage =
-      dbG.image_url && dbG.image_url.trim() !== ''
-        ? dbG.image_url
-        : localG?.image_url && localG.image_url.trim() !== ''
-        ? localG.image_url
-        : DEFAULT_GROUP_IMAGE;
+    const dbHasCustomCover =
+      dbG?.cover_url &&
+      dbG.cover_url.trim() !== '' &&
+      dbG.cover_url !== DEFAULT_GROUP_COVER;
+
+    const mergedCover = dbHasCustomCover
+      ? dbG.cover_url
+      : localHasCustomCover
+      ? localG.cover_url
+      : dbG?.cover_url && dbG.cover_url.trim() !== ''
+      ? dbG.cover_url
+      : localG?.cover_url && localG.cover_url.trim() !== ''
+      ? localG.cover_url
+      : DEFAULT_GROUP_COVER;
+
+    const localHasCustomImage =
+      localG?.image_url &&
+      localG.image_url.trim() !== '' &&
+      localG.image_url !== DEFAULT_GROUP_IMAGE;
+
+    const dbHasCustomImage =
+      dbG?.image_url &&
+      dbG.image_url.trim() !== '' &&
+      dbG.image_url !== DEFAULT_GROUP_IMAGE;
+
+    const mergedImage = dbHasCustomImage
+      ? dbG.image_url
+      : localHasCustomImage
+      ? localG.image_url
+      : dbG?.image_url && dbG.image_url.trim() !== ''
+      ? dbG.image_url
+      : localG?.image_url && localG.image_url.trim() !== ''
+      ? localG.image_url
+      : DEFAULT_GROUP_IMAGE;
 
     const mergedGroup: ReadingGroup = {
       ...(localG || {}),
@@ -1317,7 +1343,7 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
 
     groupMap.set(dbG.id, mergedGroup);
 
-    if (!dbG.cover_url && localG?.cover_url) {
+    if (localHasCustomCover && !dbHasCustomCover) {
       ensureGroupInDb(mergedGroup).catch(() => {});
     }
   }
@@ -1357,19 +1383,45 @@ export async function getReadingGroupById(groupId: string): Promise<ReadingGroup
 
   if (!dbMatch && !localMatch) return null;
 
-  const coverUrl =
-    dbMatch?.cover_url && dbMatch.cover_url.trim() !== ''
-      ? dbMatch.cover_url
-      : localMatch?.cover_url && localMatch.cover_url.trim() !== ''
-      ? localMatch.cover_url
-      : DEFAULT_GROUP_COVER;
+  const localHasCustomCover =
+    localMatch?.cover_url &&
+    localMatch.cover_url.trim() !== '' &&
+    localMatch.cover_url !== DEFAULT_GROUP_COVER;
 
-  const imageUrl =
-    dbMatch?.image_url && dbMatch.image_url.trim() !== ''
-      ? dbMatch.image_url
-      : localMatch?.image_url && localMatch.image_url.trim() !== ''
-      ? localMatch.image_url
-      : DEFAULT_GROUP_IMAGE;
+  const dbHasCustomCover =
+    dbMatch?.cover_url &&
+    dbMatch.cover_url.trim() !== '' &&
+    dbMatch.cover_url !== DEFAULT_GROUP_COVER;
+
+  const coverUrl = dbHasCustomCover
+    ? dbMatch!.cover_url
+    : localHasCustomCover
+    ? localMatch!.cover_url
+    : dbMatch?.cover_url && dbMatch.cover_url.trim() !== ''
+    ? dbMatch.cover_url
+    : localMatch?.cover_url && localMatch.cover_url.trim() !== ''
+    ? localMatch.cover_url
+    : DEFAULT_GROUP_COVER;
+
+  const localHasCustomImage =
+    localMatch?.image_url &&
+    localMatch.image_url.trim() !== '' &&
+    localMatch.image_url !== DEFAULT_GROUP_IMAGE;
+
+  const dbHasCustomImage =
+    dbMatch?.image_url &&
+    dbMatch.image_url.trim() !== '' &&
+    dbMatch.image_url !== DEFAULT_GROUP_IMAGE;
+
+  const imageUrl = dbHasCustomImage
+    ? dbMatch!.image_url
+    : localHasCustomImage
+    ? localMatch!.image_url
+    : dbMatch?.image_url && dbMatch.image_url.trim() !== ''
+    ? dbMatch.image_url
+    : localMatch?.image_url && localMatch.image_url.trim() !== ''
+    ? localMatch.image_url
+    : DEFAULT_GROUP_IMAGE;
 
   const merged = {
     ...(localMatch || {}),
