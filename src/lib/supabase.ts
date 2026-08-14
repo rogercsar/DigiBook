@@ -44,17 +44,20 @@ function setLocalStore<T>(key: string, value: T) {
 
 // Maps JS Book object to clean PostgreSQL columns
 function toDbBook(book: Partial<Book>) {
+  const DEFAULT_COVER = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
+  const DEFAULT_FILE = 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf';
+
   const dbObj: Record<string, any> = {};
   if (book.id !== undefined) dbObj.id = book.id;
   if (book.user_id !== undefined) dbObj.user_id = book.user_id;
   if (book.group_id !== undefined) dbObj.group_id = book.group_id;
-  if (book.title !== undefined) dbObj.title = book.title;
-  if (book.author !== undefined) dbObj.author = book.author;
-  if (book.category !== undefined) dbObj.category = book.category;
+  if (book.title !== undefined) dbObj.title = book.title || 'Livro sem título';
+  if (book.author !== undefined) dbObj.author = book.author || 'Autor Desconhecido';
+  if (book.category !== undefined) dbObj.category = book.category || 'Geral';
   if (book.description !== undefined) dbObj.description = book.description;
   if (book.summary !== undefined) dbObj.summary = book.summary;
-  if (book.cover_url !== undefined) dbObj.cover_url = book.cover_url;
-  if (book.file_url !== undefined) dbObj.file_url = book.file_url;
+  if (book.cover_url !== undefined) dbObj.cover_url = book.cover_url || DEFAULT_COVER;
+  if (book.file_url !== undefined) dbObj.file_url = book.file_url || DEFAULT_FILE;
   if (book.pages_count !== undefined) dbObj.pages_count = book.pages_count;
   if (book.estimated_read_time_min !== undefined) dbObj.estimated_read_time_min = book.estimated_read_time_min;
   if (book.created_at !== undefined) dbObj.created_at = book.created_at;
@@ -1105,23 +1108,30 @@ export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promis
 
 export async function updateBook(id: string, updates: Partial<Book>): Promise<Book> {
   const DEFAULT_COVER = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
+  const DEFAULT_FILE = 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf';
 
   const localBooks = getLocalStore<Book[]>('books', []);
   const idx = localBooks.findIndex((b) => b.id === id);
   let updatedBook: Book;
 
   if (idx >= 0) {
-    updatedBook = { ...localBooks[idx], ...updates };
-    localBooks[idx] = updatedBook;
-    setLocalStore('books', localBooks);
+    updatedBook = { ...localBooks[idx], ...updates, id };
   } else {
     const existing = await getBookById(id);
-    updatedBook = { ...existing!, ...updates };
-    setLocalStore('books', [updatedBook, ...localBooks]);
+    updatedBook = { ...(existing || {}), ...updates, id } as Book;
   }
 
   if (!updatedBook.cover_url || updatedBook.cover_url.trim() === '') {
     updatedBook.cover_url = DEFAULT_COVER;
+  }
+  if (!updatedBook.file_url || updatedBook.file_url.trim() === '') {
+    updatedBook.file_url = DEFAULT_FILE;
+  }
+  if (!updatedBook.title || updatedBook.title.trim() === '') {
+    updatedBook.title = 'Sem título';
+  }
+  if (!updatedBook.author || updatedBook.author.trim() === '') {
+    updatedBook.author = 'Autor Desconhecido';
   }
 
   if (updates.cover_url && updates.cover_url.startsWith('data:image')) {
@@ -1130,12 +1140,15 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
       if (publicUrl) {
         updates.cover_url = publicUrl;
         updatedBook.cover_url = publicUrl;
-        if (idx >= 0) {
-          localBooks[idx].cover_url = publicUrl;
-          setLocalStore('books', localBooks);
-        }
       }
     } catch {}
+  }
+
+  if (idx >= 0) {
+    localBooks[idx] = updatedBook;
+    setLocalStore('books', localBooks);
+  } else {
+    setLocalStore('books', [updatedBook, ...localBooks]);
   }
 
   if (updates.category) {
@@ -1148,6 +1161,8 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
     }
     const dbPayload = toDbBook(updatedBook);
     dbPayload.id = id;
+    if (!dbPayload.file_url) dbPayload.file_url = DEFAULT_FILE;
+    if (!dbPayload.cover_url) dbPayload.cover_url = DEFAULT_COVER;
 
     const { data: upsertData, error: upsertErr } = await supabase
       .from('books')
