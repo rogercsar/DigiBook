@@ -57,7 +57,12 @@ function toDbBook(book: Partial<Book>) {
   if (book.description !== undefined) dbObj.description = book.description;
   if (book.summary !== undefined) dbObj.summary = book.summary;
   if (book.cover_url !== undefined) dbObj.cover_url = book.cover_url || DEFAULT_COVER;
-  if (book.file_url !== undefined) dbObj.file_url = book.file_url || DEFAULT_FILE;
+  
+  const effectiveFileUrl = (book.file_url && book.file_url.trim() !== '') 
+    ? book.file_url 
+    : (book.cover_url && book.cover_url.trim() !== '' ? book.cover_url : DEFAULT_FILE);
+  dbObj.file_url = effectiveFileUrl;
+
   if (book.pages_count !== undefined) dbObj.pages_count = book.pages_count;
   if (book.estimated_read_time_min !== undefined) dbObj.estimated_read_time_min = book.estimated_read_time_min;
   if (book.created_at !== undefined) dbObj.created_at = book.created_at;
@@ -1140,6 +1145,10 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
       if (publicUrl) {
         updates.cover_url = publicUrl;
         updatedBook.cover_url = publicUrl;
+        if (!updatedBook.file_url || updatedBook.file_url === DEFAULT_FILE) {
+          updatedBook.file_url = publicUrl;
+          updates.file_url = publicUrl;
+        }
       }
     } catch {}
   }
