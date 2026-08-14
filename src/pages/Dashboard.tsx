@@ -24,10 +24,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
     async function loadData() {
       if (!user) return;
       try {
-        const [dashStats, bookList, goalList] = await Promise.all([
+        const [dashStats, bookList, goalList, userBadges] = await Promise.all([
           apiService.getDashboardStats(user.id),
           apiService.getBooks(),
           apiService.getReadingGoals(user.id),
+          apiService.getUserBadges(user.id),
         ]);
 
         const booksWithProgress = await Promise.all(
@@ -40,6 +41,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
         setStats(dashStats);
         setBooks(booksWithProgress);
         setGoals(goalList);
+        setUnlockedBadges(userBadges);
       } catch (err) {
         console.error('Error loading dashboard stats:', err);
       }

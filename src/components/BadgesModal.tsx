@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { X, Trophy, Lock, CheckCircle2 } from 'lucide-react';
 import type { Badge } from '../types';
 
@@ -209,14 +209,33 @@ export const BadgesModal: React.FC<BadgesModalProps> = ({
         </div>
 
         {/* FOOTER */}
-        <div className="border-t border-white/10 pt-3 flex items-center justify-between text-xs text-gray-400">
-          <span>Complete metas para ganhar novos emblemas!</span>
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-amber-500 text-black font-bold text-xs hover:bg-amber-400 transition-all cursor-pointer"
-          >
-            Concluído
-          </button>
+        <div className="border-t border-white/10 pt-3 flex flex-col gap-2">
+          {selectedBadge && (
+            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 text-xs text-amber-200 flex items-center justify-between animate-fade-in">
+              <div className="flex items-center gap-2 truncate">
+                <span className="text-base">{selectedBadge.icon}</span>
+                <span className="font-bold">{selectedBadge.name}:</span>
+                <span className="text-gray-300 truncate">{selectedBadge.description}</span>
+              </div>
+              <button
+                onClick={() => setSelectedBadge(null)}
+                className="text-gray-400 hover:text-white ml-2 text-xs font-bold p-1 cursor-pointer"
+                title="Fechar detalhe"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between text-xs text-gray-400">
+            <span>Clique num emblema para ver detalhes!</span>
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-amber-500 text-black font-bold text-xs hover:bg-amber-400 transition-all cursor-pointer"
+            >
+              Concluído
+            </button>
+          </div>
         </div>
 
       </div>
