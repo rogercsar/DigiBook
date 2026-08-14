@@ -3,7 +3,11 @@
 -- Copy and run this script in Supabase SQL Editor
 -- ==========================================
 
--- 1. DROP EXISTING TABLES & POLICIES WITH CASCADE
+-- 1. DROP EXISTING TABLES & POLICIES WITH CASCADE (OPCIONAL)
+DROP TABLE IF EXISTS public.user_badges CASCADE;
+DROP TABLE IF EXISTS public.challenge_participants CASCADE;
+DROP TABLE IF EXISTS public.reading_challenges CASCADE;
+DROP TABLE IF EXISTS public.group_chat_messages CASCADE;
 DROP TABLE IF EXISTS public.group_discussions CASCADE;
 DROP TABLE IF EXISTS public.group_books CASCADE;
 DROP TABLE IF EXISTS public.group_members CASCADE;
@@ -19,7 +23,7 @@ DROP TABLE IF EXISTS public.books CASCADE;
 DROP TABLE IF EXISTS public.profiles CASCADE;
 
 -- 2. PROFILES TABLE
-CREATE TABLE public.profiles (
+CREATE TABLE IF NOT EXISTS public.profiles (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL,
   full_name TEXT,
@@ -30,7 +34,7 @@ CREATE TABLE public.profiles (
 );
 
 -- 3. READING GROUPS TABLE (CLUBES DE LEITURA PRIVADOS)
-CREATE TABLE public.reading_groups (
+CREATE TABLE IF NOT EXISTS public.reading_groups (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   description TEXT,
@@ -44,7 +48,7 @@ CREATE TABLE public.reading_groups (
 );
 
 -- 4. GROUP MEMBERS TABLE
-CREATE TABLE public.group_members (
+CREATE TABLE IF NOT EXISTS public.group_members (
   id TEXT PRIMARY KEY,
   group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -56,7 +60,7 @@ CREATE TABLE public.group_members (
 );
 
 -- 5. BOOKS TABLE (COM SUPORTE A GRUPO PRIVADO)
-CREATE TABLE public.books (
+CREATE TABLE IF NOT EXISTS public.books (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
   group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
@@ -73,7 +77,7 @@ CREATE TABLE public.books (
 );
 
 -- 6. GROUP BOOKS MAP (LIVROS DA BIBLIOTECA VINCULADOS AO CLUBE)
-CREATE TABLE public.group_books (
+CREATE TABLE IF NOT EXISTS public.group_books (
   id TEXT PRIMARY KEY,
   group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
@@ -82,7 +86,7 @@ CREATE TABLE public.group_books (
 );
 
 -- 7. BOOK REVIEWS TABLE (AVALIAÇÃO E COMENTÁRIOS)
-CREATE TABLE public.book_reviews (
+CREATE TABLE IF NOT EXISTS public.book_reviews (
   id TEXT PRIMARY KEY,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -95,7 +99,7 @@ CREATE TABLE public.book_reviews (
 );
 
 -- 8. GROUP DISCUSSIONS TABLE (MURAL DO CLUBE)
-CREATE TABLE public.group_discussions (
+CREATE TABLE IF NOT EXISTS public.group_discussions (
   id TEXT PRIMARY KEY,
   group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
   book_id TEXT REFERENCES public.books(id) ON DELETE SET NULL,
@@ -107,7 +111,7 @@ CREATE TABLE public.group_discussions (
 );
 
 -- 9. READING PROGRESS TABLE
-CREATE TABLE public.reading_progress (
+CREATE TABLE IF NOT EXISTS public.reading_progress (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
@@ -119,7 +123,7 @@ CREATE TABLE public.reading_progress (
 );
 
 -- 10. READING LOGS TABLE
-CREATE TABLE public.reading_logs (
+CREATE TABLE IF NOT EXISTS public.reading_logs (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
@@ -130,7 +134,7 @@ CREATE TABLE public.reading_logs (
 );
 
 -- 11. BOOK CHUNKS TABLE FOR AI SEARCH
-CREATE TABLE public.book_chunks (
+CREATE TABLE IF NOT EXISTS public.book_chunks (
   id TEXT PRIMARY KEY,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
   page_number INTEGER NOT NULL,
@@ -138,7 +142,7 @@ CREATE TABLE public.book_chunks (
 );
 
 -- 12. READING GOALS TABLE
-CREATE TABLE public.reading_goals (
+CREATE TABLE IF NOT EXISTS public.reading_goals (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
@@ -152,7 +156,7 @@ CREATE TABLE public.reading_goals (
 );
 
 -- 13. BOOK HIGHLIGHTS TABLE
-CREATE TABLE public.book_highlights (
+CREATE TABLE IF NOT EXISTS public.book_highlights (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
@@ -163,7 +167,7 @@ CREATE TABLE public.book_highlights (
 );
 
 -- 14. BOOK NOTES TABLE
-CREATE TABLE public.book_notes (
+CREATE TABLE IF NOT EXISTS public.book_notes (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
@@ -173,7 +177,7 @@ CREATE TABLE public.book_notes (
 );
 
 -- 15. GROUP CHAT MESSAGES TABLE
-CREATE TABLE public.group_chat_messages (
+CREATE TABLE IF NOT EXISTS public.group_chat_messages (
   id TEXT PRIMARY KEY,
   group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
   book_id TEXT REFERENCES public.books(id) ON DELETE CASCADE,
@@ -185,7 +189,13 @@ CREATE TABLE public.group_chat_messages (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 16. ENABLE ROW LEVEL SECURITY & POLICIES
+-- 16. SAFE COLUMN MIGRATIONS (GARANTE COLUNAS NOVAS EM TABELAS EXISTENTES)
+ALTER TABLE public.reading_groups ADD COLUMN IF NOT EXISTS image_url TEXT;
+ALTER TABLE public.reading_groups ADD COLUMN IF NOT EXISTS cover_url TEXT;
+ALTER TABLE public.reading_groups ADD COLUMN IF NOT EXISTS meeting_schedule TEXT;
+ALTER TABLE public.books ADD COLUMN IF NOT EXISTS group_id TEXT;
+
+-- 17. ENABLE ROW LEVEL SECURITY & POLICIES
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reading_groups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.group_members ENABLE ROW LEVEL SECURITY;
