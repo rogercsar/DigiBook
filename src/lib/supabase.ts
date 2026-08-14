@@ -1147,12 +1147,20 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
       await ensureProfileInDb(updatedBook.user_id);
     }
     const dbPayload = toDbBook(updatedBook);
-    const { data: upsertData } = await supabase
+    dbPayload.id = id;
+
+    const { data: upsertData, error: upsertErr } = await supabase
       .from('books')
       .upsert([dbPayload], { onConflict: 'id' })
       .select();
 
-    if (upsertData && upsertData.length > 0) {
+    if (upsertErr) {
+      console.warn('Aviso ao fazer upsert do livro no Supabase DB, tentando update:', upsertErr);
+      const updatePayload = toDbBook(updates);
+      delete updatePayload.id;
+      delete updatePayload.user_id;
+      await supabase.from('books').update(updatePayload).eq('id', id);
+    } else if (upsertData && upsertData.length > 0) {
       const mergedResult = { ...updatedBook, ...upsertData[0] };
       const latestLocal = getLocalStore<Book[]>('books', []);
       const indexInLatest = latestLocal.findIndex((b) => b.id === id);
