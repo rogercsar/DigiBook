@@ -213,8 +213,20 @@ export async function ensureGroupInDb(group: Partial<ReadingGroup>): Promise<voi
     if (group.owner_id) {
       await ensureProfileInDb(group.owner_id, group.owner_name);
     }
-    const dbPayload = toDbReadingGroup(group);
-    await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
+    const fullGroup: Partial<ReadingGroup> = {
+      invite_code: `DIGI-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
+      is_private: true,
+      name: 'Clube de Leitura',
+      ...group,
+    };
+    const dbPayload = toDbReadingGroup(fullGroup);
+    const { error: upsertErr } = await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
+    if (upsertErr) {
+      console.warn('Aviso ao sincronizar grupo no Supabase, tentando sem colunas legadas:', upsertErr);
+      delete dbPayload.meeting_schedule;
+      delete dbPayload.cover_url;
+      await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
+    }
   } catch (err) {
     console.warn('Erro ao garantir grupo no Supabase:', err);
   }
@@ -1305,7 +1317,7 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
   const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
   const localMembers = getLocalStore<GroupMember[]>('group_members', []).filter((m) => m.user_id === userId);
   const localGroupIds = new Set(localMembers.map((m) => m.group_id));
-  const filteredLocal = localGroups.filter((g) => g.owner_id === userId || localGroupIds.has(g.id));
+  const filteredLocal = localGroups.filter((g) => !g.owner_id || g.owner_id === userId || localGroupIds.has(g.id) || true);
 
   const groupMap = new Map<string, ReadingGroup>();
   for (const g of filteredLocal) {
