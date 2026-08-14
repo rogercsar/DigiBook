@@ -1,5 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { cleanBookNoiseText, extractTitleAndAuthor } from './aiSearch';
 
 // Set up local PDF.js worker via Vite asset URL
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -18,7 +19,7 @@ export interface ParsedPDF {
 /**
  * Extracts metadata, full text, page count, cover thumbnail, and chunks from an ArrayBuffer
  */
-export async function parsePDFArrayBuffer(arrayBuffer: ArrayBuffer): Promise<ParsedPDF> {
+export async function parsePDFArrayBuffer(arrayBuffer: ArrayBuffer, rawFileName?: string): Promise<ParsedPDF> {
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
   const pdfDoc = await loadingTask.promise;
 
@@ -75,25 +76,12 @@ export async function parsePDFArrayBuffer(arrayBuffer: ArrayBuffer): Promise<Par
     }
   }
 
-  // 3. Smart Title & Author Extraction from Page 1 & Page 2 text
-  let extractedTitle = '';
-  let extractedAuthor = '';
-
+  // 3. Smart Title & Author Extraction
   const page1Content = chunks.find((c) => c.page_number === 1)?.content || '';
   const page2Content = chunks.find((c) => c.page_number === 2)?.content || '';
   const initialText = (page1Content + ' ' + page2Content).trim();
 
-  if (initialText) {
-    const obraMatch = initialText.match(/Sobre\s+a\s+obra:\s*([^.\n]+)/i);
-    if (obraMatch && obraMatch[1]) {
-      extractedTitle = obraMatch[1].trim();
-    }
-
-    const authorMatch = initialText.match(/(?:por|autor:?)\s+([A-ZÀ-Ú][a-zà-ú]+\s+[A-ZÀ-Ú][a-zà-ú]+)/i);
-    if (authorMatch && authorMatch[1]) {
-      extractedAuthor = authorMatch[1].trim();
-    }
-  }
+  const parsedMetadata = extractTitleAndAuthor(rawFileName, initialText);
 
   // Calculate estimated reading time: average 200 words per minute
   const totalWords = fullText.split(/\s+/).filter(Boolean).length;
@@ -101,20 +89,20 @@ export async function parsePDFArrayBuffer(arrayBuffer: ArrayBuffer): Promise<Par
     ? Math.ceil(totalWords / 200)
     : Math.ceil(pagesCount * 2);
 
-  // Generate summary
+  // Generate clean summary
+  const cleanedFullText = cleanBookNoiseText(fullText);
   let extractedSummary = '';
-  if (fullText.length > 50) {
-    const cleanSnippet = fullText.replace(/\[Pág \d+\]/g, '').trim();
-    extractedSummary = cleanSnippet.length > 450
-      ? cleanSnippet.substring(0, 450) + '...'
-      : cleanSnippet;
+  if (cleanedFullText.length > 50) {
+    extractedSummary = cleanedFullText.length > 450
+      ? cleanedFullText.substring(0, 450) + '...'
+      : cleanedFullText;
   } else {
     extractedSummary = `Livro em formato PDF composto por ${pagesCount} páginas. O conteúdo está pronto para leitura e análise interativa através do assistente de inteligência artificial da plataforma DiBook.`;
   }
 
   return {
-    title: extractedTitle,
-    author: extractedAuthor,
+    title: parsedMetadata.title,
+    author: parsedMetadata.author,
     pagesCount,
     estimatedReadTimeMin,
     extractedSummary,
@@ -126,13 +114,14 @@ export async function parsePDFArrayBuffer(arrayBuffer: ArrayBuffer): Promise<Par
 
 export async function parsePDFFile(file: File): Promise<ParsedPDF> {
   const arrayBuffer = await file.arrayBuffer();
-  return parsePDFArrayBuffer(arrayBuffer);
+  return parsePDFArrayBuffer(arrayBuffer, file.name);
 }
 
 export async function parsePDFFromUrl(url: string): Promise<ParsedPDF> {
   const res = await fetch(url);
   const arrayBuffer = await res.arrayBuffer();
-  return parsePDFArrayBuffer(arrayBuffer);
+  const filename = url.split('/').pop() || '';
+  return parsePDFArrayBuffer(arrayBuffer, filename);
 }
 
 /**

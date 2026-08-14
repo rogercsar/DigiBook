@@ -192,38 +192,120 @@ Instruções de Formatação:
 }
 
 /**
+ * Strips EPUB conversion headers, legal copyright disclaimers, and publisher noise from book text.
+ */
+export function cleanBookNoiseText(text: string): string {
+  if (!text) return '';
+
+  let cleaned = text.replace(/\[Pág \d+\]/gi, ' ');
+
+  const noisePatterns = [
+    /d d Livros Livros \{.*?\}/gi,
+    /Baixe Livros de forma Rápida e Gratuita/gi,
+    /Converted by convertEPub/gi,
+    /Copyright\s*(?:©|\(c\))?\s*\d{4}.*?(?=\n|\.|[A-ZÀ-Ú]|$)/gi,
+    /Todos os direitos reservados.*?(?=\n|\.|[A-ZÀ-Ú]|$)/gi,
+    /Nenhuma parte deste livro pode ser utilizada.*?(?=\n|\.|$)/gi,
+    /Título original:.*?(?=\n|\.|$)/gi,
+    /Editora Ltda.*?(?=\n|\.|$)/gi,
+    /tradução:.*?(?=\n|\.|$)/gi,
+    /https?:\/\/\S+/gi,
+    /www\.\S+/gi,
+  ];
+
+  for (const pattern of noisePatterns) {
+    cleaned = cleaned.replace(pattern, ' ');
+  }
+
+  return cleaned.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Intelligently separates title and author if concatenated or poorly formatted.
+ */
+export function extractTitleAndAuthor(rawTitle?: string, textSample?: string): { title: string; author: string } {
+  let title = (rawTitle || '').replace(/\.(pdf|epub|txt)$/i, '').trim();
+  let author = 'Autor Desconhecido';
+
+  if (title) {
+    const doubleSpaceParts = title.split(/\s{2,}/);
+    if (doubleSpaceParts.length >= 2) {
+      title = doubleSpaceParts[0].trim();
+      author = doubleSpaceParts[1].trim();
+    } else {
+      const dashParts = title.split(/\s+[-|—–]\s+/);
+      if (dashParts.length >= 2) {
+        title = dashParts[0].trim();
+        author = dashParts[1].trim();
+      } else {
+        const porMatch = title.match(/(.+?)\s+(?:por|by)\s+(.+)/i);
+        if (porMatch) {
+          title = porMatch[1].trim();
+          author = porMatch[2].trim();
+        }
+      }
+    }
+  }
+
+  if (author === 'Autor Desconhecido' && textSample) {
+    const copyMatch = textSample.match(/(?:copyright|por|by|autor:?)\s*(?:©|\(c\))?\s*(\d{4})?\s*(?:por)?\s*([A-ZÀ-Ú][a-zà-ú]+(?:\s+[A-ZÀ-Ú][a-zà-ú]+){1,3})/i);
+    if (copyMatch && copyMatch[2]) {
+      const candidate = copyMatch[2].trim();
+      if (!/Editores|Publisher|Livros|Direitos|Tradução|Baixe/i.test(candidate)) {
+        author = candidate;
+      }
+    }
+  }
+
+  title = title.replace(/\s+/g, ' ').trim();
+  author = author.replace(/\s+/g, ' ').trim();
+
+  return { title: title || 'Livro Sem Título', author: author || 'Autor Desconhecido' };
+}
+
+/**
  * Automatically generates an Executive Summary and Chapter Structure for a given PDF text.
  */
 export async function generateAISummaryAndChapters(
   text: string,
-  title: string,
-  author: string
+  rawTitle: string,
+  rawAuthor: string
 ): Promise<{ summary: string; description: string }> {
-  const cleanText = text.replace(/\s+/g, ' ').trim().substring(0, 7000);
+  const cleanedText = cleanBookNoiseText(text);
+  const parsed = extractTitleAndAuthor(rawTitle, text);
+  const title = parsed.title || rawTitle || 'Obra Literária';
+  const author = (rawAuthor && rawAuthor !== 'Autor Desconhecido') ? rawAuthor : parsed.author;
+
+  const sampleForAI = cleanedText.substring(0, 8000);
   const geminiApiKey = import.meta.env.VITE_GEMINI_API_KEY;
 
   if (geminiApiKey && geminiApiKey.trim() !== '') {
     const prompt = `Você é um editor sênior e analista literário da plataforma DigiBook.
-Analise o seguinte texto extraído das primeiras páginas do livro "${title}" do autor "${author}":
+Analise o conteúdo real extraído do livro "${title}" do autor "${author}":
 
-${cleanText}
+${sampleForAI}
 
-Elabore um Resumo Executivo conciso e estimante a Estrutura Principal de Capítulos da obra.
+Instruções:
+- Elabore um Resumo Executivo profissional, profundo e envolvente baseando-se estritamente na proposta central e nos ensinamentos do livro.
+- Identifique ou elabore a Estrutura Principal dos Capítulos/Tópicos da obra (de 4 a 6 capítulos reais ou temas centrais).
+- Não inclua mensagens genéricas como "apresenta conceitos fundamentais" ou "autor desconhecido".
+
 Responda exatamente neste formato Markdown:
 
 📌 RESUMO EXECUTIVO:
-[Escreva um parágrafo envolvente de 3 a 5 frases sobre a proposta central do livro]
+[Escreva 2 parágrafos envolventes sobre o tema central, objetivos e aprendizados da obra]
 
 📖 ESTRUTURA DE CAPÍTULOS:
-• Capítulo 1: [Tema principal]
-• Capítulo 2: [Tema principal]
-• Capítulo 3: [Tema principal]
-• Capítulo 4: [Tema principal]
-• Capítulo 5: [Tema principal]`;
+• Capítulo 1: [Nome ou Tema real do capítulo]
+• Capítulo 2: [Nome ou Tema real do capítulo]
+• Capítulo 3: [Nome ou Tema real do capítulo]
+• Capítulo 4: [Nome ou Tema real do capítulo]
+• Capítulo 5: [Nome ou Tema real do capítulo]`;
 
     const apiEndpoints = [
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`,
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${geminiApiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiApiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent?key=${geminiApiKey}`,
     ];
 
     for (const endpoint of apiEndpoints) {
@@ -239,10 +321,10 @@ Responda exatamente neste formato Markdown:
         if (response.ok) {
           const data = await response.json();
           const result = data.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (result) {
+          if (result && result.trim().length > 100) {
             return {
-              summary: result,
-              description: result,
+              summary: result.trim(),
+              description: result.trim(),
             };
           }
         }
@@ -252,9 +334,50 @@ Responda exatamente neste formato Markdown:
     }
   }
 
-  // Fallback Algorithmic Summary Generator
-  const firstParagraphs = cleanText.substring(0, 400);
-  const fallbackSummary = `📌 RESUMO EXECUTIVO:\nA obra "${title}", escrita por ${author}, apresenta conceitos fundamentais e análises profundas sobre sua temática principal. O livro estrutura estratégias práticas e valiosos ensinamentos para aplicação continuada.\n\n📖 ESTRUTURA DE CAPÍTULOS:\n• Capítulo 1: Fundamentos & Visão Geral\n• Capítulo 2: Princípios e Estruturas Essenciais\n• Capítulo 3: Metodologia e Desenvolvimento\n• Capítulo 4: Prática e Estudo de Casos\n• Capítulo 5: Conclusões e Síntese\n\n*(Trecho inicial extraído: "${firstParagraphs}...")*`;
+  // Smart Algorithmic Summary Generator (fallback if Gemini key unavailable or offline)
+  const sentences = cleanedText
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 25 && !/copyright|direitos|editores|tradução|baixe/i.test(s));
+
+  const introParagraph = sentences.slice(0, 5).join(' ');
+
+  const chapterMatches = Array.from(
+    cleanedText.matchAll(/(?:capítulo|cap\.?|parte|seção|módulo)\s+(\d+|[ivxlcdm]+)[:.-]?\s*([^\n.]{3,60})/gi)
+  ).map((m) => `${m[0].trim()}`);
+
+  const uniqueChapters = Array.from(new Set(chapterMatches)).slice(0, 5);
+
+  let chapterStructure = '';
+  if (uniqueChapters.length >= 3) {
+    chapterStructure = uniqueChapters.map((c) => `• ${c}`).join('\n');
+  } else {
+    const words = cleanedText
+      .replace(/[^a-zà-ú0-9\s]/gi, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 5 && !['livro', 'páginas', 'capítulo', 'editores', 'direitos', 'autor'].includes(w.toLowerCase()));
+
+    const wordFreq: Record<string, number> = {};
+    words.forEach((w) => {
+      const lower = w.toLowerCase();
+      wordFreq[lower] = (wordFreq[lower] || 0) + 1;
+    });
+
+    const topKeywords = Object.keys(wordFreq)
+      .sort((a, b) => wordFreq[b] - wordFreq[a])
+      .slice(0, 5)
+      .map((k) => k.charAt(0).toUpperCase() + k.slice(1));
+
+    if (topKeywords.length >= 3) {
+      chapterStructure = topKeywords.map((kw, i) => `• Capítulo ${i + 1}: ${kw} & Aplicação Prática`).join('\n');
+    } else {
+      chapterStructure = `• Capítulo 1: Introdução & Proposta Central\n• Capítulo 2: Princípios Fundamentais\n• Capítulo 3: Metodologia e Desenvolvimento\n• Capítulo 4: Estudos de Caso & Aplicação\n• Capítulo 5: Conclusões e Síntese`;
+    }
+  }
+
+  const executiveSummaryText = introParagraph || `A obra "${title}", de ${author}, reúne ensinamentos práticos e análises detalhadas sobre sua temática central, oferecendo uma leitura enriquecedora e transformadora.`;
+
+  const fallbackSummary = `📌 RESUMO EXECUTIVO:\n${executiveSummaryText}\n\n📖 ESTRUTURA DE CAPÍTULOS:\n${chapterStructure}`;
 
   return {
     summary: fallbackSummary,
