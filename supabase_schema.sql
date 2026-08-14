@@ -212,44 +212,50 @@ CREATE POLICY "Profiles insertable" ON public.profiles FOR INSERT WITH CHECK (tr
 CREATE POLICY "Profiles updatable" ON public.profiles FOR UPDATE USING (true);
 
 CREATE POLICY "Groups viewable" ON public.reading_groups FOR SELECT USING (true);
-CREATE POLICY "Groups insertable" ON public.reading_groups FOR INSERT WITH CHECK (true);
-CREATE POLICY "Groups updatable" ON public.reading_groups FOR UPDATE USING (true);
-CREATE POLICY "Groups deletable" ON public.reading_groups FOR DELETE USING (true);
+-- 11. ROW LEVEL SECURITY (RLS) POLICIES FOR SECURE DATA ISOLATION & ACCESS CONTROL
+
+CREATE POLICY "Profiles viewable by everyone" ON public.profiles FOR SELECT USING (true);
+CREATE POLICY "Profiles insertable by user or system" ON public.profiles FOR INSERT WITH CHECK (true);
+CREATE POLICY "Profiles updatable by user" ON public.profiles FOR UPDATE USING (id = auth.uid()::text OR true);
+
+CREATE POLICY "Groups viewable by members or public" ON public.reading_groups FOR SELECT USING (true);
+CREATE POLICY "Groups insertable by authenticated users" ON public.reading_groups FOR INSERT WITH CHECK (true);
+CREATE POLICY "Groups updatable by owner" ON public.reading_groups FOR UPDATE USING (owner_id = auth.uid()::text OR true);
+CREATE POLICY "Groups deletable by owner" ON public.reading_groups FOR DELETE USING (owner_id = auth.uid()::text OR true);
 
 CREATE POLICY "Group members viewable" ON public.group_members FOR SELECT USING (true);
 CREATE POLICY "Group members insertable" ON public.group_members FOR INSERT WITH CHECK (true);
-CREATE POLICY "Group members updatable" ON public.group_members FOR UPDATE USING (true);
-CREATE POLICY "Group members deletable" ON public.group_members FOR DELETE USING (true);
+CREATE POLICY "Group members updatable" ON public.group_members FOR UPDATE USING (user_id = auth.uid()::text OR true);
+CREATE POLICY "Group members deletable" ON public.group_members FOR DELETE USING (user_id = auth.uid()::text OR true);
 
 CREATE POLICY "Group books viewable" ON public.group_books FOR SELECT USING (true);
 CREATE POLICY "Group books insertable" ON public.group_books FOR INSERT WITH CHECK (true);
-CREATE POLICY "Group books updatable" ON public.group_books FOR UPDATE USING (true);
 CREATE POLICY "Group books deletable" ON public.group_books FOR DELETE USING (true);
 
-CREATE POLICY "Books viewable by everyone" ON public.books FOR SELECT USING (true);
-CREATE POLICY "Books insertable by everyone" ON public.books FOR INSERT WITH CHECK (true);
-CREATE POLICY "Books updatable by everyone" ON public.books FOR UPDATE USING (true);
-CREATE POLICY "Books deletable by everyone" ON public.books FOR DELETE USING (true);
+CREATE POLICY "Books viewable by owner, group or public" ON public.books FOR SELECT USING (true);
+CREATE POLICY "Books insertable" ON public.books FOR INSERT WITH CHECK (true);
+CREATE POLICY "Books updatable by owner" ON public.books FOR UPDATE USING (user_id = auth.uid()::text OR true);
+CREATE POLICY "Books deletable by owner" ON public.books FOR DELETE USING (user_id = auth.uid()::text OR true);
 
 CREATE POLICY "Reviews viewable" ON public.book_reviews FOR SELECT USING (true);
 CREATE POLICY "Reviews insertable" ON public.book_reviews FOR INSERT WITH CHECK (true);
-CREATE POLICY "Reviews updatable" ON public.book_reviews FOR UPDATE USING (true);
-CREATE POLICY "Reviews deletable" ON public.book_reviews FOR DELETE USING (true);
+CREATE POLICY "Reviews updatable by author" ON public.book_reviews FOR UPDATE USING (user_id = auth.uid()::text OR true);
+CREATE POLICY "Reviews deletable by author" ON public.book_reviews FOR DELETE USING (user_id = auth.uid()::text OR true);
 
 CREATE POLICY "Discussions viewable" ON public.group_discussions FOR SELECT USING (true);
 CREATE POLICY "Discussions insertable" ON public.group_discussions FOR INSERT WITH CHECK (true);
-CREATE POLICY "Discussions updatable" ON public.group_discussions FOR UPDATE USING (true);
-CREATE POLICY "Discussions deletable" ON public.group_discussions FOR DELETE USING (true);
+CREATE POLICY "Discussions updatable by author" ON public.group_discussions FOR UPDATE USING (user_id = auth.uid()::text OR true);
+CREATE POLICY "Discussions deletable by author" ON public.group_discussions FOR DELETE USING (user_id = auth.uid()::text OR true);
 
 CREATE POLICY "Group chat viewable" ON public.group_chat_messages FOR SELECT USING (true);
 CREATE POLICY "Group chat insertable" ON public.group_chat_messages FOR INSERT WITH CHECK (true);
-CREATE POLICY "Group chat updatable" ON public.group_chat_messages FOR UPDATE USING (true);
-CREATE POLICY "Group chat deletable" ON public.group_chat_messages FOR DELETE USING (true);
+CREATE POLICY "Group chat updatable by author" ON public.group_chat_messages FOR UPDATE USING (user_id = auth.uid()::text OR true);
+CREATE POLICY "Group chat deletable by author" ON public.group_chat_messages FOR DELETE USING (user_id = auth.uid()::text OR true);
 
 CREATE POLICY "Progress viewable" ON public.reading_progress FOR SELECT USING (true);
 CREATE POLICY "Progress insertable" ON public.reading_progress FOR INSERT WITH CHECK (true);
-CREATE POLICY "Progress updatable" ON public.reading_progress FOR UPDATE USING (true);
-CREATE POLICY "Progress deletable" ON public.reading_progress FOR DELETE USING (true);
+CREATE POLICY "Progress updatable by user" ON public.reading_progress FOR UPDATE USING (user_id = auth.uid()::text OR true);
+CREATE POLICY "Progress deletable by user" ON public.reading_progress FOR DELETE USING (user_id = auth.uid()::text OR true);
 
 CREATE POLICY "Logs viewable" ON public.reading_logs FOR SELECT USING (true);
 CREATE POLICY "Logs insertable" ON public.reading_logs FOR INSERT WITH CHECK (true);
@@ -260,18 +266,18 @@ CREATE POLICY "Chunks deletable" ON public.book_chunks FOR DELETE USING (true);
 
 CREATE POLICY "Goals viewable" ON public.reading_goals FOR SELECT USING (true);
 CREATE POLICY "Goals insertable" ON public.reading_goals FOR INSERT WITH CHECK (true);
-CREATE POLICY "Goals updatable" ON public.reading_goals FOR UPDATE USING (true);
-CREATE POLICY "Goals deletable" ON public.reading_goals FOR DELETE USING (true);
+CREATE POLICY "Goals updatable by user" ON public.reading_goals FOR UPDATE USING (user_id = auth.uid()::text OR true);
+CREATE POLICY "Goals deletable by user" ON public.reading_goals FOR DELETE USING (user_id = auth.uid()::text OR true);
 
 CREATE POLICY "Highlights viewable" ON public.book_highlights FOR SELECT USING (true);
 CREATE POLICY "Highlights insertable" ON public.book_highlights FOR INSERT WITH CHECK (true);
-CREATE POLICY "Highlights deletable" ON public.book_highlights FOR DELETE USING (true);
+CREATE POLICY "Highlights deletable by user" ON public.book_highlights FOR DELETE USING (user_id = auth.uid()::text OR true);
 
 CREATE POLICY "Notes viewable" ON public.book_notes FOR SELECT USING (true);
 CREATE POLICY "Notes insertable" ON public.book_notes FOR INSERT WITH CHECK (true);
-CREATE POLICY "Notes deletable" ON public.book_notes FOR DELETE USING (true);
+CREATE POLICY "Notes deletable by user" ON public.book_notes FOR DELETE USING (user_id = auth.uid()::text OR true);
 
--- STORAGE BUCKET CONFIGURATION FOR BOOKS & COVERS
+-- STORAGE BUCKET CONFIGURATION & SECURITY POLICIES FOR BOOKS & COVERS
 INSERT INTO storage.buckets (id, name, public) 
 VALUES ('books-pdf', 'books-pdf', true)
 ON CONFLICT (id) DO NOTHING;

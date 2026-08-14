@@ -58,8 +58,14 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
 
   // Handle Drag & Drop / File Select
   const handleFileDrop = async (selectedFile: File) => {
-    if (!selectedFile || selectedFile.type !== 'application/pdf') {
+    if (!selectedFile || (!selectedFile.name.toLowerCase().endsWith('.pdf') && selectedFile.type !== 'application/pdf')) {
       setErrorMsg('Por favor, selecione um arquivo válido no formato PDF (.pdf).');
+      return;
+    }
+
+    const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50MB
+    if (selectedFile.size > MAX_FILE_SIZE_BYTES) {
+      setErrorMsg('O arquivo PDF excede o limite de tamanho máximo de 50MB. Por favor, selecione um arquivo menor.');
       return;
     }
 
