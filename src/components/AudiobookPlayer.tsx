@@ -20,7 +20,6 @@ export const AudiobookPlayer: React.FC<AudiobookPlayerProps> = ({
   const [rate, setRate] = useState(1.0);
   const [isMuted, setIsMuted] = useState(false);
   const [selectedVoice, setSelectedVoice] = useState<SpeechSynthesisVoice | null>(null);
-  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
 
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
 
@@ -146,7 +145,7 @@ export const AudiobookPlayer: React.FC<AudiobookPlayerProps> = ({
   return (
     <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-xl px-4 animate-fade-in">
       <div className="rounded-2xl glass-panel bg-[#121622]/95 border border-amber-500/30 p-4 shadow-2xl backdrop-blur-xl flex flex-col gap-3 text-white">
-        
+
         {/* TOP BAR: TITLE & CLOSE */}
         <div className="flex items-center justify-between border-b border-white/10 pb-2">
           <div className="flex items-center gap-2 truncate">
@@ -193,9 +192,8 @@ export const AudiobookPlayer: React.FC<AudiobookPlayerProps> = ({
               <button
                 key={spd}
                 onClick={() => handleRateChange(spd)}
-                className={`px-2 py-0.5 rounded-lg text-[10px] font-mono transition-colors cursor-pointer ${
-                  rate === spd ? 'bg-amber-500 text-black font-bold' : 'text-gray-400 hover:text-white'
-                }`}
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-mono transition-colors cursor-pointer ${rate === spd ? 'bg-amber-500 text-black font-bold' : 'text-gray-400 hover:text-white'
+                  }`}
               >
                 {spd}x
               </button>
@@ -244,34 +242,14 @@ export const AudiobookPlayer: React.FC<AudiobookPlayerProps> = ({
             </button>
           </div>
 
-          {/* VOICE SELECTOR & MUTE TOGGLE */}
-          <div className="flex items-center gap-1">
-            {availableVoices.length > 1 && (
-              <select
-                value={selectedVoice?.name || ''}
-                onChange={(e) => {
-                  const v = availableVoices.find((voice) => voice.name === e.target.value);
-                  if (v) setSelectedVoice(v);
-                }}
-                className="bg-black/40 text-gray-300 text-[10px] rounded-lg px-1.5 py-1 border border-white/10 max-w-[100px] truncate cursor-pointer hover:border-white/30 transition-colors"
-                title="Selecionar voz de narração"
-              >
-                {availableVoices.map((v) => (
-                  <option key={v.name} value={v.name} className="bg-[#121622] text-white">
-                    {v.name} ({v.lang})
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <button
-              onClick={() => setIsMuted(!isMuted)}
-              className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-              title={isMuted ? 'Ativar Som' : 'Mudo'}
-            >
-              {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-          </div>
+          {/* MUTE TOGGLE */}
+          <button
+            onClick={() => setIsMuted(!isMuted)}
+            className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            title={isMuted ? 'Ativar Som' : 'Mudo'}
+          >
+            {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
+          </button>
         </div>
 
       </div>

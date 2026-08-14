@@ -3,7 +3,24 @@
 -- Copy and run this script in Supabase SQL Editor
 -- ==========================================
 
--- 1. SAFE SCHEMA DEFINITIONS (APENAS CRIA E ADICIONA COLUNAS SE NÃO EXISTIREM)
+-- 1. DROP EXISTING TABLES & POLICIES WITH CASCADE (OPCIONAL)
+DROP TABLE IF EXISTS public.user_badges CASCADE;
+DROP TABLE IF EXISTS public.challenge_participants CASCADE;
+DROP TABLE IF EXISTS public.reading_challenges CASCADE;
+DROP TABLE IF EXISTS public.group_chat_messages CASCADE;
+DROP TABLE IF EXISTS public.group_discussions CASCADE;
+DROP TABLE IF EXISTS public.group_books CASCADE;
+DROP TABLE IF EXISTS public.group_members CASCADE;
+DROP TABLE IF EXISTS public.reading_groups CASCADE;
+DROP TABLE IF EXISTS public.book_reviews CASCADE;
+DROP TABLE IF EXISTS public.book_notes CASCADE;
+DROP TABLE IF EXISTS public.book_highlights CASCADE;
+DROP TABLE IF EXISTS public.reading_goals CASCADE;
+DROP TABLE IF EXISTS public.reading_logs CASCADE;
+DROP TABLE IF EXISTS public.reading_progress CASCADE;
+DROP TABLE IF EXISTS public.book_chunks CASCADE;
+DROP TABLE IF EXISTS public.books CASCADE;
+DROP TABLE IF EXISTS public.profiles CASCADE;
 
 -- 2. PROFILES TABLE
 CREATE TABLE IF NOT EXISTS public.profiles (

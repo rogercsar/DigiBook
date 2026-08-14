@@ -1,19 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
-import type { 
-  Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk, 
-  ReadingGoal, BookHighlight, BookNote, ReadingStreak, BookReview, ReadingGroup, 
+import type {
+  Book, DashboardStats, ReadingLog, ReadingProgress, UserProfile, BookChunk,
+  ReadingGoal, BookHighlight, BookNote, ReadingStreak, BookReview, ReadingGroup,
   GroupMember, GroupDiscussion, GroupMeetingSchedule, LiveChatMessage,
   ReadingChallenge, ChallengeParticipant
 } from '../types';
 
-const supabaseUrl =
-  import.meta.env.VITE_SUPABASE_URL ||
-  import.meta.env.ITE_SUPABASE_URL ||
-  'https://bcritcsxbbxbkgbqzuhx.supabase.co';
-
-const supabaseAnonKey =
-  import.meta.env.VITE_SUPABASE_ANON_KEY ||
-  'sb_publishable_-enVgDFrQ8GN6ABEYpuAPg_KXmb33lZ';
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
@@ -217,12 +211,12 @@ export async function ensureGroupInDb(group: Partial<ReadingGroup>): Promise<voi
       invite_code: `DIGI-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
       is_private: true,
       name: 'Clube de Leitura',
+      owner_id: group.owner_id || 'usr_owner_default',
       ...group,
     };
     const dbPayload = toDbReadingGroup(fullGroup);
     const { error: upsertErr } = await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
     if (upsertErr) {
-      console.warn('Aviso ao sincronizar grupo no Supabase, tentando sem colunas legadas:', upsertErr);
       delete dbPayload.meeting_schedule;
       delete dbPayload.cover_url;
       await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
@@ -252,19 +246,11 @@ export async function ensureBookInDb(book: Partial<Book>): Promise<void> {
 
 export async function syncLocalGroupDataToSupabase(): Promise<void> {
   try {
-    const currentUser = getLocalStore<UserProfile | null>('current_user', null);
-    if (currentUser && currentUser.id) {
-      await ensureProfileInDb(currentUser.id, currentUser.full_name, currentUser.avatar_url, currentUser.email);
-    }
-
     const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
     const localMembers = getLocalStore<GroupMember[]>('group_members', []);
     const localBooks = getLocalStore<Book[]>('books', []);
     const localGroupBooks = getLocalStore<any[]>('group_books', []);
     const localDiscussions = getLocalStore<GroupDiscussion[]>('discussions', []);
-    const localProgress = getLocalStore<ReadingProgress[]>('progress', []);
-    const localHighlights = getLocalStore<BookHighlight[]>('highlights', []);
-    const localNotes = getLocalStore<BookNote[]>('notes', []);
 
     for (const book of localBooks) {
       if (!book || !book.id || typeof book.id !== 'string' || book.id.startsWith('bk_stg_')) continue;
@@ -292,28 +278,7 @@ export async function syncLocalGroupDataToSupabase(): Promise<void> {
         await ensureProfileInDb(discussion.user_id, discussion.user_name, discussion.user_avatar);
         const dbPayload = toDbGroupDiscussion(discussion);
         await supabase.from('group_discussions').upsert([dbPayload], { onConflict: 'id' });
-      } catch {}
-    }
-
-    for (const prog of localProgress) {
-      if (!prog || !prog.user_id || !prog.book_id) continue;
-      try {
-        await saveReadingProgress(prog.user_id, prog.book_id, prog.current_page || 1, 0, prog.current_page || 1);
-      } catch {}
-    }
-
-    for (const hl of localHighlights) {
-      if (!hl || !hl.user_id || !hl.book_id || !hl.selected_text) continue;
-      try {
-        await addHighlight(hl.book_id, hl.user_id, hl.page_number || 1, hl.selected_text, hl.color || 'amber');
-      } catch {}
-    }
-
-    for (const nt of localNotes) {
-      if (!nt || !nt.user_id || !nt.book_id || !nt.note_text) continue;
-      try {
-        await addNote(nt.book_id, nt.user_id, nt.page_number || 1, nt.note_text);
-      } catch {}
+      } catch { }
     }
   } catch (err) {
     console.warn('Erro ao sincronizar dados locais para o Supabase:', err);
@@ -359,34 +324,6 @@ const INITIAL_REAL_BOOKS: Book[] = [
     estimated_read_time_min: 120,
     is_public: true,
     created_at: new Date(Date.now() - 86400000).toISOString(),
-  },
-  {
-    id: 'bk_pai_rico',
-    title: 'Pai Rico, Pai Pobre',
-    author: 'Robert Kiyosaki',
-    category: 'Negócios & Carreira',
-    description: 'O que os ricos ensinam a seus filhos sobre dinheiro que os pobres e a classe média não ensinam!',
-    summary: 'O que os ricos ensinam a seus filhos sobre dinheiro que os pobres e a classe média não ensinam!',
-    cover_url: 'https://images.unsplash.com/photo-1553729459-efe14ef6055d?auto=format&fit=crop&w=600&q=80',
-    file_url: 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf',
-    pages_count: 336,
-    estimated_read_time_min: 90,
-    is_public: true,
-    created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
-  },
-  {
-    id: 'bk_clean_code',
-    title: 'Clean Code: Código Limpo',
-    author: 'Robert C. Martin',
-    category: 'Tecnologia',
-    description: 'Habilidades práticas do Agile Software Craftsmanship para escrever código legível, testável e de alta qualidade.',
-    summary: 'Habilidades práticas do Agile Software Craftsmanship para escrever código legível, testável e de alta qualidade.',
-    cover_url: 'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=600&q=80',
-    file_url: 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf',
-    pages_count: 464,
-    estimated_read_time_min: 150,
-    is_public: true,
-    created_at: new Date(Date.now() - 86400000 * 4).toISOString(),
   },
 ];
 
@@ -461,7 +398,7 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
       setLocalStore('current_user', newProfile);
       return newProfile;
     }
-  } catch {}
+  } catch { }
 
   return getLocalStore<UserProfile | null>('current_user', null);
 }
@@ -484,14 +421,8 @@ export async function login(email: string, password: string): Promise<UserProfil
 }
 
 export async function logout(): Promise<void> {
-  try {
-    await supabase.auth.signOut();
-  } catch (err) {
-    console.warn('Erro ao encerrar sessão no Supabase:', err);
-  }
   setLocalStore('current_user', null);
-  localStorage.removeItem('dibook_current_user');
-  localStorage.removeItem('digibook_current_user');
+  await supabase.auth.signOut();
 }
 
 export async function searchBooks(query: string): Promise<Book[]> {
@@ -580,7 +511,7 @@ export async function register(email: string, fullName: string, password: string
 
   try {
     await supabase.from('profiles').upsert([newProfile], { onConflict: 'id' });
-  } catch {}
+  } catch { }
 
   setLocalStore('current_user', newProfile);
   return newProfile;
@@ -630,7 +561,13 @@ export async function updateProfile(userProfile: UserProfile): Promise<UserProfi
   return userProfile;
 }
 
-
+export async function logout(): Promise<void> {
+  try {
+    await supabase.auth.signOut();
+  } catch { }
+  localStorage.removeItem('dibook_current_user');
+  localStorage.removeItem('digibook_current_user');
+}
 
 async function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve) => {
@@ -733,7 +670,7 @@ export async function uploadCoverToStorage(cover: File | string): Promise<string
             return data.publicUrl;
           }
         }
-      } catch {}
+      } catch { }
     }
   } catch (err) {
     console.warn('Erro ao subir imagem de capa para o Supabase Storage:', err);
@@ -766,7 +703,7 @@ export async function uploadFileToStorage(file: File, folder = 'pdfs'): Promise<
         return data.publicUrl;
       }
     }
-  } catch {}
+  } catch { }
 
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -789,7 +726,7 @@ export async function getBookReviews(bookId: string): Promise<BookReview[]> {
       .eq('book_id', bookId)
       .order('created_at', { ascending: false });
     if (data) dbReviews = data;
-  } catch {}
+  } catch { }
 
   const localReviews = getLocalStore<BookReview[]>('reviews', []).filter((r) => r.book_id === bookId);
 
@@ -841,7 +778,7 @@ export async function saveBookReview(
 
   try {
     await supabase.from('book_reviews').upsert([review], { onConflict: 'book_id,user_id' });
-  } catch {}
+  } catch { }
 
   return review;
 }
@@ -927,7 +864,7 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
         (b) => b && b.id && typeof b.id === 'string' && !deletedIds.has(b.id) && !b.id.startsWith('bk_stg_') && !/^\d{10,}_/.test(b.title || '')
       );
     }
-  } catch {}
+  } catch { }
 
   let localBooks = getLocalStore<Book[]>('books', []).filter(
     (b) =>
@@ -991,7 +928,7 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
       if (groupBooksData) {
         linkedBookIds = groupBooksData.map((gb) => gb.book_id).filter((id) => !deletedIds.has(id));
       }
-    } catch {}
+    } catch { }
 
     const localGroupBooks = getLocalStore<any[]>('group_books', []).filter((gb) => gb.group_id === groupId && !deletedIds.has(gb.book_id));
     for (const lgb of localGroupBooks) {
@@ -1011,7 +948,7 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
             }
           }
         }
-      } catch {}
+      } catch { }
 
       const allLocal = getLocalStore<Book[]>('books', []);
       for (const b of allLocal) {
@@ -1075,7 +1012,7 @@ export async function getBookById(id: string): Promise<Book | null> {
         total_reviews: count,
       };
     }
-  } catch {}
+  } catch { }
 
   if (found && !deletedIds.has(found.id)) {
     const { avg, count } = await getBookRatingSummary(id);
@@ -1135,9 +1072,9 @@ export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promis
     if (newBook.cover_url && newBook.cover_url.startsWith('data:image')) {
       uploadCoverToStorage(newBook.cover_url).then((publicUrl) => {
         if (publicUrl && publicUrl !== newBook.cover_url) {
-          updateBook(newBook.id, { cover_url: publicUrl }).catch(() => {});
+          updateBook(newBook.id, { cover_url: publicUrl }).catch(() => { });
         }
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     if (!error && data && data.length > 0) {
@@ -1242,7 +1179,7 @@ export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
       .select('*')
       .eq('group_id', groupId);
     if (data && data.length > 0) dbMembers = data;
-  } catch {}
+  } catch { }
 
   const allLocalMembers = getLocalStore<GroupMember[]>('group_members', []);
   const localMembers = allLocalMembers.filter(
@@ -1250,7 +1187,7 @@ export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
   );
 
   const memberMap = new Map<string, GroupMember>();
-  
+
   // 1. Add DB members
   for (const m of dbMembers) {
     const key = m.user_id || m.id;
@@ -1263,20 +1200,37 @@ export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
     if (key) memberMap.set(key, m);
   }
 
-  // 3. Fallback owner check if empty
-  if (memberMap.size === 0) {
-    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
-    const g = localGroups.find((grp) => grp.id && grp.id.trim().toLowerCase() === targetId);
-    if (g) {
-      memberMap.set(g.owner_id, {
-        id: 'gmb_owner_' + g.id,
-        group_id: g.id,
-        user_id: g.owner_id,
-        user_name: g.owner_name || 'Dono do Clube',
-        role: 'owner',
-        joined_at: g.created_at || new Date().toISOString(),
-      });
-    }
+  // 3. Fallback owner & current user check
+  const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
+  const g = localGroups.find((grp) => grp.id && grp.id.trim().toLowerCase() === targetId);
+
+  if (g && g.owner_id && !memberMap.has(g.owner_id)) {
+    const ownerMember: GroupMember = {
+      id: 'gmb_owner_' + g.id,
+      group_id: g.id,
+      user_id: g.owner_id,
+      user_name: g.owner_name || 'Organizador do Clube',
+      user_avatar: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(g.owner_name || 'Owner')}`,
+      role: 'owner',
+      joined_at: g.created_at || new Date().toISOString(),
+    };
+    memberMap.set(g.owner_id, ownerMember);
+  }
+
+  const currentUser = getLocalStore<UserProfile | null>('current_user', null);
+  if (currentUser && currentUser.id && !memberMap.has(currentUser.id)) {
+    const isOwner = g?.owner_id === currentUser.id;
+    const userMember: GroupMember = {
+      id: 'gmb_' + currentUser.id + '_' + targetId,
+      group_id: groupId,
+      user_id: currentUser.id,
+      user_name: currentUser.full_name || 'Leitor DiBook',
+      user_avatar: currentUser.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(currentUser.full_name || 'User')}`,
+      role: isOwner ? 'owner' : 'member',
+      joined_at: new Date().toISOString(),
+    };
+    memberMap.set(currentUser.id, userMember);
+    saveGroupMemberToDb(userMember).catch(() => {});
   }
 
   // 4. Enrich member names & avatars from profiles table to prevent outdated/dummy names
@@ -1305,7 +1259,7 @@ export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
           }
         }
       }
-    } catch {}
+    } catch { }
   }
 
   return Array.from(memberMap.values());
@@ -1339,7 +1293,7 @@ export async function addMemberToGroup(
 export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> {
   let dbGroups: ReadingGroup[] = [];
   try {
-    syncLocalGroupDataToSupabase().catch(() => {});
+    syncLocalGroupDataToSupabase().catch(() => { });
 
     const { data: memberRows } = await supabase
       .from('group_members')
@@ -1374,7 +1328,7 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
   const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
   const localMembers = getLocalStore<GroupMember[]>('group_members', []).filter((m) => m.user_id === userId);
   const localGroupIds = new Set(localMembers.map((m) => m.group_id));
-  const filteredLocal = localGroups.filter((g) => !g.owner_id || g.owner_id === userId || localGroupIds.has(g.id) || true);
+  const filteredLocal = localGroups.filter((g) => g.owner_id === userId || localGroupIds.has(g.id));
 
   const groupMap = new Map<string, ReadingGroup>();
   for (const g of filteredLocal) {
@@ -1397,12 +1351,12 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
     const mergedCover = dbHasCustomCover
       ? dbG.cover_url
       : localHasCustomCover
-      ? localG.cover_url
-      : dbG?.cover_url && dbG.cover_url.trim() !== ''
-      ? dbG.cover_url
-      : localG?.cover_url && localG.cover_url.trim() !== ''
-      ? localG.cover_url
-      : DEFAULT_GROUP_COVER;
+        ? localG.cover_url
+        : dbG?.cover_url && dbG.cover_url.trim() !== ''
+          ? dbG.cover_url
+          : localG?.cover_url && localG.cover_url.trim() !== ''
+            ? localG.cover_url
+            : DEFAULT_GROUP_COVER;
 
     const localHasCustomImage =
       localG?.image_url &&
@@ -1417,12 +1371,12 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
     const mergedImage = dbHasCustomImage
       ? dbG.image_url
       : localHasCustomImage
-      ? localG.image_url
-      : dbG?.image_url && dbG.image_url.trim() !== ''
-      ? dbG.image_url
-      : localG?.image_url && localG.image_url.trim() !== ''
-      ? localG.image_url
-      : DEFAULT_GROUP_IMAGE;
+        ? localG.image_url
+        : dbG?.image_url && dbG.image_url.trim() !== ''
+          ? dbG.image_url
+          : localG?.image_url && localG.image_url.trim() !== ''
+            ? localG.image_url
+            : DEFAULT_GROUP_IMAGE;
 
     const mergedGroup: ReadingGroup = {
       ...(localG || {}),
@@ -1434,7 +1388,7 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
     groupMap.set(dbG.id, mergedGroup);
 
     if (localHasCustomCover && !dbHasCustomCover) {
-      ensureGroupInDb(mergedGroup).catch(() => {});
+      ensureGroupInDb(mergedGroup).catch(() => { });
     }
   }
 
@@ -1452,33 +1406,6 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
     })
   );
 
-  if (resultGroups.length === 0) {
-    const demoGroup: ReadingGroup = {
-      id: 'grp_clube_oficial',
-      name: 'Clube dos Devoradores de Livros 📚',
-      description: 'Clube oficial de leitura e debates do DigiBook. Junte-se para discutir capítulos, compartilhar notas e bater metas de leitura!',
-      owner_id: userId,
-      invite_code: 'DIGIBOOK',
-      is_private: false,
-      image_url: DEFAULT_GROUP_IMAGE,
-      cover_url: DEFAULT_GROUP_COVER,
-      meeting_schedule: {
-        frequency: 'weekly',
-        days_of_week: ['Quinta-feira'],
-        meeting_time: '20:00',
-        notes: 'Encontros semanais de debate de capítulos'
-      },
-      created_at: new Date().toISOString(),
-      members_count: 1,
-      books_count: 2,
-    };
-
-    ensureGroupInDb(demoGroup).catch(() => {});
-    const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
-    setLocalStore('groups', [demoGroup, ...localGroups.filter((g) => g.id !== demoGroup.id)]);
-    return [demoGroup];
-  }
-
   return resultGroups;
 }
 
@@ -1493,7 +1420,7 @@ export async function getReadingGroupById(groupId: string): Promise<ReadingGroup
       .eq('id', groupId)
       .single();
     if (data) dbMatch = data;
-  } catch {}
+  } catch { }
 
   const localGroups = getLocalStore<ReadingGroup[]>('groups', []);
   const localMatch = localGroups.find((g) => g.id && g.id.trim().toLowerCase() === targetId);
@@ -1513,12 +1440,12 @@ export async function getReadingGroupById(groupId: string): Promise<ReadingGroup
   const coverUrl = dbHasCustomCover
     ? dbMatch!.cover_url
     : localHasCustomCover
-    ? localMatch!.cover_url
-    : dbMatch?.cover_url && dbMatch.cover_url.trim() !== ''
-    ? dbMatch.cover_url
-    : localMatch?.cover_url && localMatch.cover_url.trim() !== ''
-    ? localMatch.cover_url
-    : DEFAULT_GROUP_COVER;
+      ? localMatch!.cover_url
+      : dbMatch?.cover_url && dbMatch.cover_url.trim() !== ''
+        ? dbMatch.cover_url
+        : localMatch?.cover_url && localMatch.cover_url.trim() !== ''
+          ? localMatch.cover_url
+          : DEFAULT_GROUP_COVER;
 
   const localHasCustomImage =
     localMatch?.image_url &&
@@ -1533,12 +1460,12 @@ export async function getReadingGroupById(groupId: string): Promise<ReadingGroup
   const imageUrl = dbHasCustomImage
     ? dbMatch!.image_url
     : localHasCustomImage
-    ? localMatch!.image_url
-    : dbMatch?.image_url && dbMatch.image_url.trim() !== ''
-    ? dbMatch.image_url
-    : localMatch?.image_url && localMatch.image_url.trim() !== ''
-    ? localMatch.image_url
-    : DEFAULT_GROUP_IMAGE;
+      ? localMatch!.image_url
+      : dbMatch?.image_url && dbMatch.image_url.trim() !== ''
+        ? dbMatch.image_url
+        : localMatch?.image_url && localMatch.image_url.trim() !== ''
+          ? localMatch.image_url
+          : DEFAULT_GROUP_IMAGE;
 
   const merged = {
     ...(localMatch || {}),
@@ -1629,13 +1556,7 @@ export async function createReadingGroup(
   try {
     await ensureProfileInDb(owner.id, owner.full_name, owner.avatar_url, owner.email);
     const dbGroupPayload = toDbReadingGroup(newGroup);
-    const { error: upsertErr } = await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
-    if (upsertErr) {
-      console.warn('Aviso de coluna legada no DB para reading_groups, tentando fallback sem meeting_schedule/cover_url:', upsertErr);
-      delete dbGroupPayload.meeting_schedule;
-      delete dbGroupPayload.cover_url;
-      await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
-    }
+    await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
     await saveGroupMemberToDb(newMember, newGroup);
   } catch (err) {
     console.warn('Erro ao inserir grupo no DB:', err);
@@ -1693,7 +1614,7 @@ export async function joinReadingGroup(inviteCode: string, user: UserProfile): P
           return gCode === cleanCode || gStripped === strippedCode || gCode.endsWith(strippedCode);
         }) || null;
       }
-    } catch {}
+    } catch { }
   }
 
   if (!group && cleanCode && typeof cleanCode === 'string' && (cleanCode.startsWith('CLUBE-') || cleanCode.length >= 6)) {
@@ -1755,14 +1676,14 @@ export async function updateReadingGroup(groupId: string, updates: Partial<Readi
     try {
       const storageUrl = await uploadCoverToStorage(updates.cover_url);
       if (storageUrl) updates.cover_url = storageUrl;
-    } catch {}
+    } catch { }
   }
 
   if (updates.image_url && updates.image_url.startsWith('data:image')) {
     try {
       const storageUrl = await uploadCoverToStorage(updates.image_url);
       if (storageUrl) updates.image_url = storageUrl;
-    } catch {}
+    } catch { }
   }
 
   if (idx >= 0) {
@@ -1786,12 +1707,9 @@ export async function updateReadingGroup(groupId: string, updates: Partial<Readi
         .eq('id', groupId);
 
       if (updateErr) {
-        console.warn('Erro ao atualizar grupo no Supabase DB, tentando fallback sem meeting_schedule/cover_url:', updateErr);
-        delete dbPayload.meeting_schedule;
-        delete dbPayload.cover_url;
-        if (Object.keys(dbPayload).length > 0) {
-          await supabase.from('reading_groups').update(dbPayload).eq('id', groupId);
-        }
+        console.warn('Erro ao atualizar grupo com UPDATE no Supabase DB:', updateErr);
+        const fullPayload = toDbReadingGroup(updated);
+        await supabase.from('reading_groups').upsert([fullPayload], { onConflict: 'id' });
       }
     }
   } catch (err) {
@@ -1827,7 +1745,7 @@ export async function getGroupDiscussions(groupId: string): Promise<GroupDiscuss
       .eq('group_id', groupId)
       .order('created_at', { ascending: false });
     if (data) dbDiscussions = data;
-  } catch {}
+  } catch { }
 
   const localDiscussions = getLocalStore<GroupDiscussion[]>('discussions', []).filter((d) => d.group_id === groupId);
 
@@ -1966,7 +1884,7 @@ export async function getReadingProgress(bookId: string, userId: string): Promis
       .eq('user_id', userId)
       .maybeSingle();
     if (data) return data;
-  } catch {}
+  } catch { }
 
   const progresses = getLocalStore<ReadingProgress[]>('progress', []);
   return progresses.find((p) => p.book_id === bookId && p.user_id === userId) || null;
@@ -1990,7 +1908,7 @@ export async function recordReadingLog(userId: string, bookId: string, seconds: 
 
   try {
     await supabase.from('reading_logs').insert([log]);
-  } catch {}
+  } catch { }
 }
 
 export async function saveReadingProgress(
@@ -2024,7 +1942,7 @@ export async function saveReadingProgress(
     await supabase.from('reading_progress').upsert([updatedProgress], {
       onConflict: 'user_id,book_id',
     });
-  } catch {}
+  } catch { }
 
   await recordReadingLog(userId, bookId, additionalSeconds, 1);
   return updatedProgress;
@@ -2041,7 +1959,7 @@ export async function getHighlights(bookId: string, userId: string): Promise<Boo
       .eq('user_id', userId)
       .order('page_number', { ascending: true });
     if (!error && data) dbHL = data;
-  } catch {}
+  } catch { }
 
   const localHL = getLocalStore<BookHighlight[]>('highlights', []).filter(
     (h) => h.book_id === bookId && h.user_id === userId
@@ -2076,7 +1994,7 @@ export async function addHighlight(
 
   try {
     await supabase.from('book_highlights').insert([newHL]);
-  } catch {}
+  } catch { }
 
   return newHL;
 }
@@ -2087,7 +2005,7 @@ export async function deleteHighlight(id: string): Promise<void> {
 
   try {
     await supabase.from('book_highlights').delete().eq('id', id);
-  } catch {}
+  } catch { }
 }
 
 // NOTES
@@ -2101,7 +2019,7 @@ export async function getNotes(bookId: string, userId: string): Promise<BookNote
       .eq('user_id', userId)
       .order('page_number', { ascending: true });
     if (!error && data) dbNotes = data;
-  } catch {}
+  } catch { }
 
   const localNotes = getLocalStore<BookNote[]>('notes', []).filter(
     (n) => n.book_id === bookId && n.user_id === userId
@@ -2134,7 +2052,7 @@ export async function addNote(
 
   try {
     await supabase.from('book_notes').insert([newNote]);
-  } catch {}
+  } catch { }
 
   return newNote;
 }
@@ -2145,7 +2063,7 @@ export async function deleteNote(id: string): Promise<void> {
 
   try {
     await supabase.from('book_notes').delete().eq('id', id);
-  } catch {}
+  } catch { }
 }
 
 // STREAKS
@@ -2155,7 +2073,7 @@ export async function calculateReadingStreak(userId: string): Promise<ReadingStr
   try {
     const { data } = await supabase.from('reading_logs').select('read_date').eq('user_id', userId);
     if (data) dbLogs = data as any;
-  } catch {}
+  } catch { }
 
   const datesSet = new Set<string>();
   for (const l of localLogs) if (l.read_date) datesSet.add(l.read_date);
@@ -2231,7 +2149,7 @@ export async function getReadingGoals(userId: string): Promise<ReadingGoal[]> {
       .eq('user_id', userId)
       .order('created_at', { ascending: false });
     if (!error && data) dbGoals = data;
-  } catch {}
+  } catch { }
 
   const localGoals = getLocalStore<ReadingGoal[]>('goals', []).filter((g) => g.user_id === userId);
 
@@ -2255,7 +2173,7 @@ export async function createReadingGoal(goalData: Omit<ReadingGoal, 'id' | 'crea
 
   try {
     await supabase.from('reading_goals').insert([newGoal]);
-  } catch {}
+  } catch { }
 
   return newGoal;
 }
@@ -2275,7 +2193,7 @@ export async function updateReadingGoal(id: string, updates: Partial<ReadingGoal
 
   try {
     await supabase.from('reading_goals').update(updates).eq('id', id);
-  } catch {}
+  } catch { }
 
   return updated;
 }
@@ -2286,7 +2204,7 @@ export async function deleteReadingGoal(id: string): Promise<void> {
 
   try {
     await supabase.from('reading_goals').delete().eq('id', id);
-  } catch {}
+  } catch { }
 }
 
 export async function calculateGoalProgress(goal: ReadingGoal, userId: string): Promise<{ current: number; percentage: number; isCompleted: boolean }> {
@@ -2366,7 +2284,7 @@ export async function getDashboardStats(userId: string): Promise<DashboardStats>
       .select('*')
       .eq('user_id', userId);
     if (data) dbProgresses = data;
-  } catch {}
+  } catch { }
 
   const progressMap = new Map<string, ReadingProgress>();
   for (const p of localProgresses) progressMap.set(p.book_id, p);
@@ -2395,13 +2313,13 @@ export async function getDashboardStats(userId: string): Promise<DashboardStats>
   try {
     const { count } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
     if (count) totalUsers = count;
-  } catch {}
+  } catch { }
 
   let totalGroups = 0;
   try {
     const userGroups = await getReadingGroups(userId);
     totalGroups = userGroups.length;
-  } catch {}
+  } catch { }
 
   const streak = await calculateReadingStreak(userId);
 
@@ -2433,7 +2351,7 @@ export async function saveBookChunks(bookId: string, chunks: { page_number: numb
 
   try {
     await supabase.from('book_chunks').upsert(newChunks, { onConflict: 'id' });
-  } catch {}
+  } catch { }
 }
 
 export async function getBookChunks(bookId?: string): Promise<BookChunk[]> {
@@ -2443,7 +2361,7 @@ export async function getBookChunks(bookId?: string): Promise<BookChunk[]> {
     if (bookId) query = query.eq('book_id', bookId);
     const { data } = await query;
     if (data) dbChunks = data;
-  } catch {}
+  } catch { }
 
   const localChunks = getLocalStore<BookChunk[]>('chunks', []);
   const filteredLocal = bookId ? localChunks.filter((c) => c.book_id === bookId) : localChunks;
@@ -2458,17 +2376,17 @@ export async function getBookChunks(bookId?: string): Promise<BookChunk[]> {
 export async function getUserBadges(userId: string): Promise<string[]> {
   const localBadges = getLocalStore<string[]>(`badges_${userId}`, []);
   try {
-    const { data, error } = await supabase
+    const { data } = await supabase
       .from('user_badges')
       .select('badge_code')
       .eq('user_id', userId);
-    if (!error && data && data.length > 0) {
+    if (data && data.length > 0) {
       const dbCodes = data.map((b) => b.badge_code);
       const merged = Array.from(new Set([...localBadges, ...dbCodes]));
       setLocalStore(`badges_${userId}`, merged);
       return merged;
     }
-  } catch {}
+  } catch { }
   return localBadges;
 }
 
@@ -2488,7 +2406,7 @@ export async function unlockUserBadge(userId: string, badgeCode: string): Promis
         unlocked_at: new Date().toISOString(),
       },
     ], { onConflict: 'user_id,badge_code' });
-  } catch {}
+  } catch { }
 
   return updated;
 }
@@ -2521,7 +2439,7 @@ export async function getGroupChallenge(groupId: string): Promise<{ challenge: R
         setLocalStore(`participants_${groupId}`, participants);
       }
     }
-  } catch {}
+  } catch { }
 
   return { challenge, participants };
 }
@@ -2548,7 +2466,7 @@ export async function createGroupChallenge(
 
   try {
     await supabase.from('reading_challenges').insert([newChallenge]);
-  } catch {}
+  } catch { }
 
   return newChallenge;
 }
@@ -2588,7 +2506,7 @@ export async function updateChallengeProgress(
 
   try {
     await supabase.from('challenge_participants').upsert([pRecord], { onConflict: 'challenge_id,user_id' });
-  } catch {}
+  } catch { }
 }
 
 export const apiService = {

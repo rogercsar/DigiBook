@@ -24,11 +24,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
     async function loadData() {
       if (!user) return;
       try {
-        const [dashStats, bookList, goalList, userBadges] = await Promise.all([
+        const [dashStats, bookList, goalList] = await Promise.all([
           apiService.getDashboardStats(user.id),
           apiService.getBooks(),
           apiService.getReadingGoals(user.id),
-          apiService.getUserBadges(user.id),
         ]);
 
         const booksWithProgress = await Promise.all(
@@ -41,7 +40,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
         setStats(dashStats);
         setBooks(booksWithProgress);
         setGoals(goalList);
-        setUnlockedBadges(userBadges);
       } catch (err) {
         console.error('Error loading dashboard stats:', err);
       }
@@ -65,7 +63,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
 
   return (
     <div className="flex flex-col gap-8 pb-12">
-      
+
       {/* HEADER HERO WITH STREAK BANNER */}
       <div className="relative p-8 rounded-3xl glass-panel bg-gradient-to-r from-amber-500/10 via-[#131722] to-indigo-500/10 border border-white/10 overflow-hidden">
         <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
@@ -75,7 +73,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
                 <Sparkles className="w-3.5 h-3.5" />
                 Visão Geral de Desempenho
               </span>
-              
+
               {/* STREAK BADGE */}
               <div className="flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold shadow-md animate-pulse">
                 <Flame className="w-4 h-4 text-orange-400" />
@@ -156,7 +154,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
 
       {/* MID SECTION: RECENT READING & GRAPH */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
+
         {/* GRAPH PANEL */}
         <div className="lg:col-span-2 p-6 rounded-3xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-4">
           <div className="flex items-center justify-between">
@@ -311,8 +309,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
                         {goal.timeframe === 'daily'
                           ? 'Meta Diária'
                           : goal.timeframe === 'weekly'
-                          ? 'Meta Semanal'
-                          : 'Meta Mensal'}
+                            ? 'Meta Semanal'
+                            : 'Meta Mensal'}
                       </span>
                       {isCompleted && (
                         <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1">
@@ -336,9 +334,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
                     {/* Progress Bar */}
                     <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden mt-1">
                       <div
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          isCompleted ? 'bg-emerald-400' : 'bg-gradient-to-r from-amber-500 to-amber-400'
-                        }`}
+                        className={`h-full rounded-full transition-all duration-500 ${isCompleted ? 'bg-emerald-400' : 'bg-gradient-to-r from-amber-500 to-amber-400'
+                          }`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>

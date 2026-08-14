@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { X, Trophy, Lock, CheckCircle2 } from 'lucide-react';
 import type { Badge } from '../types';
 
@@ -117,7 +117,7 @@ export const BadgesModal: React.FC<BadgesModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto animate-fade-in">
       <div className="relative w-full max-w-2xl glass-panel bg-[#131722] border border-amber-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col gap-6 my-auto">
-        
+
         {/* HEADER */}
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
@@ -153,17 +153,15 @@ export const BadgesModal: React.FC<BadgesModalProps> = ({
               <div
                 key={badge.id}
                 onClick={() => setSelectedBadge(badge)}
-                className={`p-4 rounded-2xl border transition-all duration-300 flex flex-col justify-between gap-3 cursor-pointer group relative overflow-hidden ${
-                  isUnlocked
+                className={`p-4 rounded-2xl border transition-all duration-300 flex flex-col justify-between gap-3 cursor-pointer group relative overflow-hidden ${isUnlocked
                     ? 'bg-gradient-to-br from-amber-500/10 via-[#181d2c] to-[#131722] border-amber-500/40 hover:border-amber-400 shadow-lg shadow-amber-500/10'
                     : 'bg-white/5 border-white/10 opacity-70 hover:opacity-100 hover:border-white/20'
-                }`}
+                  }`}
               >
                 {/* ICON & STATUS */}
                 <div className="flex items-center justify-between">
-                  <span className={`text-3xl p-2.5 rounded-2xl transition-transform group-hover:scale-110 ${
-                    isUnlocked ? 'bg-amber-500/20 shadow-md shadow-amber-500/20' : 'bg-black/40 grayscale'
-                  }`}>
+                  <span className={`text-3xl p-2.5 rounded-2xl transition-transform group-hover:scale-110 ${isUnlocked ? 'bg-amber-500/20 shadow-md shadow-amber-500/20' : 'bg-black/40 grayscale'
+                    }`}>
                     {badge.icon}
                   </span>
 
@@ -209,33 +207,14 @@ export const BadgesModal: React.FC<BadgesModalProps> = ({
         </div>
 
         {/* FOOTER */}
-        <div className="border-t border-white/10 pt-3 flex flex-col gap-2">
-          {selectedBadge && (
-            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 text-xs text-amber-200 flex items-center justify-between animate-fade-in">
-              <div className="flex items-center gap-2 truncate">
-                <span className="text-base">{selectedBadge.icon}</span>
-                <span className="font-bold">{selectedBadge.name}:</span>
-                <span className="text-gray-300 truncate">{selectedBadge.description}</span>
-              </div>
-              <button
-                onClick={() => setSelectedBadge(null)}
-                className="text-gray-400 hover:text-white ml-2 text-xs font-bold p-1 cursor-pointer"
-                title="Fechar detalhe"
-              >
-                ✕
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between text-xs text-gray-400">
-            <span>Clique num emblema para ver detalhes!</span>
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-amber-500 text-black font-bold text-xs hover:bg-amber-400 transition-all cursor-pointer"
-            >
-              Concluído
-            </button>
-          </div>
+        <div className="border-t border-white/10 pt-3 flex items-center justify-between text-xs text-gray-400">
+          <span>Complete metas para ganhar novos emblemas!</span>
+          <button
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl bg-amber-500 text-black font-bold text-xs hover:bg-amber-400 transition-all cursor-pointer"
+          >
+            Concluído
+          </button>
         </div>
 
       </div>
