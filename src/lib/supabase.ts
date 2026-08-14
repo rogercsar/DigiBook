@@ -421,8 +421,14 @@ export async function login(email: string, password: string): Promise<UserProfil
 }
 
 export async function logout(): Promise<void> {
+  try {
+    await supabase.auth.signOut();
+  } catch (err) {
+    console.warn('Erro ao encerrar sessão no Supabase:', err);
+  }
   setLocalStore('current_user', null);
-  await supabase.auth.signOut();
+  localStorage.removeItem('dibook_current_user');
+  localStorage.removeItem('digibook_current_user');
 }
 
 export async function searchBooks(query: string): Promise<Book[]> {
@@ -561,13 +567,7 @@ export async function updateProfile(userProfile: UserProfile): Promise<UserProfi
   return userProfile;
 }
 
-export async function logout(): Promise<void> {
-  try {
-    await supabase.auth.signOut();
-  } catch { }
-  localStorage.removeItem('dibook_current_user');
-  localStorage.removeItem('digibook_current_user');
-}
+
 
 async function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve) => {
