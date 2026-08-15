@@ -221,6 +221,21 @@ export async function ensureGroupInDb(group: Partial<ReadingGroup>): Promise<voi
     if (group.owner_id) {
       await ensureProfileInDb(group.owner_id, group.owner_name);
     }
+
+    if (group.image_url && group.image_url.startsWith('data:image')) {
+      try {
+        const publicUrl = await uploadCoverToStorage(group.image_url);
+        if (publicUrl && !publicUrl.startsWith('data:image')) group.image_url = publicUrl;
+      } catch { }
+    }
+
+    if (group.cover_url && group.cover_url.startsWith('data:image')) {
+      try {
+        const publicUrl = await uploadCoverToStorage(group.cover_url);
+        if (publicUrl && !publicUrl.startsWith('data:image')) group.cover_url = publicUrl;
+      } catch { }
+    }
+
     const fullGroup: Partial<ReadingGroup> = {
       invite_code: `DIGI-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
       is_private: true,
@@ -229,6 +244,8 @@ export async function ensureGroupInDb(group: Partial<ReadingGroup>): Promise<voi
       ...group,
     };
     const dbPayload = toDbReadingGroup(fullGroup);
+    dbPayload.id = group.id;
+
     const { error: upsertErr } = await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
     if (upsertErr) {
       delete dbPayload.meeting_schedule;
@@ -251,8 +268,23 @@ export async function ensureBookInDb(book: Partial<Book>): Promise<void> {
       const parentGroup = localGroups.find((g) => g.id === book.group_id);
       if (parentGroup) await ensureGroupInDb(parentGroup);
     }
+
+    if (book.cover_url && book.cover_url.startsWith('data:image')) {
+      try {
+        const publicUrl = await uploadCoverToStorage(book.cover_url);
+        if (publicUrl && !publicUrl.startsWith('data:image')) book.cover_url = publicUrl;
+      } catch { }
+    }
+
+    const DEFAULT_FILE = 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf';
     const dbPayload = toDbBook(book);
-    await supabase.from('books').upsert([dbPayload], { onConflict: 'id' });
+    dbPayload.id = book.id;
+    if (!dbPayload.file_url) dbPayload.file_url = dbPayload.cover_url || DEFAULT_FILE;
+
+    const { error: upsertErr } = await supabase.from('books').upsert([dbPayload], { onConflict: 'id' });
+    if (upsertErr) {
+      console.warn('Aviso ao sincronizar livro no Supabase:', upsertErr);
+    }
   } catch (err) {
     console.warn('Erro ao garantir livro no Supabase:', err);
   }
@@ -871,6 +903,7 @@ export async function removeBookFromGroup(groupId: string, bookId: string): Prom
 
 // BOOKS
 export async function getBooks(groupId?: string): Promise<Book[]> {
+  syncLocalGroupDataToSupabase().catch(() => { });
   const deletedIds = new Set(getLocalStore<string[]>('deleted_book_ids', []));
 
   let supabaseBooks: Book[] = [];
