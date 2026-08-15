@@ -236,21 +236,16 @@ export async function ensureGroupInDb(group: Partial<ReadingGroup>): Promise<voi
       } catch { }
     }
 
-    const fullGroup: Partial<ReadingGroup> = {
-      invite_code: `DIGI-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-      is_private: true,
-      name: 'Clube de Leitura',
-      owner_id: group.owner_id || 'usr_owner_default',
-      ...group,
-    };
-    const dbPayload = toDbReadingGroup(fullGroup);
+    const dbPayload = toDbReadingGroup(group);
     dbPayload.id = group.id;
 
-    const { error: upsertErr } = await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
-    if (upsertErr) {
+    const { error: upsertErr } = await supabase
+      .from('reading_groups')
+      .upsert([dbPayload], { onConflict: 'id', ignoreDuplicates: true });
+    if (upsertErr && upsertErr.code !== '23505' && (upsertErr as any).status !== 409) {
       delete dbPayload.meeting_schedule;
       delete dbPayload.cover_url;
-      await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id' });
+      await supabase.from('reading_groups').upsert([dbPayload], { onConflict: 'id', ignoreDuplicates: true });
     }
   } catch (err) {
     console.warn('Erro ao garantir grupo no Supabase:', err);
@@ -1647,11 +1642,13 @@ export async function createReadingGroup(
   try {
     await ensureProfileInDb(owner.id, owner.full_name, owner.avatar_url, owner.email);
     const dbGroupPayload = toDbReadingGroup(newGroup);
-    const { error: upsertErr } = await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
-    if (upsertErr) {
+    const { error: upsertErr } = await supabase
+      .from('reading_groups')
+      .upsert([dbGroupPayload], { onConflict: 'id', ignoreDuplicates: true });
+    if (upsertErr && upsertErr.code !== '23505' && (upsertErr as any).status !== 409) {
       delete dbGroupPayload.meeting_schedule;
       delete dbGroupPayload.cover_url;
-      await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id' });
+      await supabase.from('reading_groups').upsert([dbGroupPayload], { onConflict: 'id', ignoreDuplicates: true });
     }
     await saveGroupMemberToDb(newMember, newGroup);
   } catch (err) {
@@ -1793,23 +1790,7 @@ export async function updateReadingGroup(groupId: string, updates: Partial<Readi
   }
 
   try {
-    const dbPayload = toDbReadingGroup(updates);
-    delete dbPayload.id;
-
-    if (Object.keys(dbPayload).length > 0) {
-      const { error: updateErr } = await supabase
-        .from('reading_groups')
-        .update(dbPayload)
-        .eq('id', groupId);
-
-      if (updateErr) {
-        delete dbPayload.meeting_schedule;
-        delete dbPayload.cover_url;
-        if (Object.keys(dbPayload).length > 0) {
-          await supabase.from('reading_groups').update(dbPayload).eq('id', groupId);
-        }
-      }
-    }
+    await ensureGroupInDb(updated);
   } catch (err) {
     console.warn('Erro ao atualizar grupo no Supabase:', err);
   }
