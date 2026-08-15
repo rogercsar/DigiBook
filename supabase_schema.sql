@@ -36,10 +36,10 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 -- 3. READING GROUPS TABLE (CLUBES DE LEITURA PRIVADOS)
 CREATE TABLE IF NOT EXISTS public.reading_groups (
   id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
+  name TEXT DEFAULT 'Clube de Leitura',
   description TEXT,
   owner_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
-  invite_code TEXT UNIQUE NOT NULL,
+  invite_code TEXT UNIQUE,
   is_private BOOLEAN DEFAULT true,
   image_url TEXT,
   cover_url TEXT,
@@ -64,13 +64,13 @@ CREATE TABLE IF NOT EXISTS public.books (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
   group_id TEXT REFERENCES public.reading_groups(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  author TEXT NOT NULL,
-  category TEXT NOT NULL DEFAULT 'Outros',
+  title TEXT DEFAULT 'Sem título',
+  author TEXT DEFAULT 'Autor Desconhecido',
+  category TEXT DEFAULT 'Outros',
   description TEXT,
   summary TEXT,
   cover_url TEXT,
-  file_url TEXT NOT NULL,
+  file_url TEXT DEFAULT '',
   pages_count INTEGER DEFAULT 1,
   estimated_read_time_min INTEGER DEFAULT 5,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
@@ -189,11 +189,18 @@ CREATE TABLE IF NOT EXISTS public.group_chat_messages (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 16. SAFE COLUMN MIGRATIONS (GARANTE COLUNAS NOVAS EM TABELAS EXISTENTES)
+-- 16. SAFE COLUMN MIGRATIONS (GARANTE COLUNAS NOVAS E REMOVE RESTRIÇÕES RÍGIDAS NOT NULL)
 ALTER TABLE public.reading_groups ADD COLUMN IF NOT EXISTS image_url TEXT;
 ALTER TABLE public.reading_groups ADD COLUMN IF NOT EXISTS cover_url TEXT;
 ALTER TABLE public.reading_groups ADD COLUMN IF NOT EXISTS meeting_schedule TEXT;
 ALTER TABLE public.books ADD COLUMN IF NOT EXISTS group_id TEXT;
+
+-- REMOVE REMAINING NOT NULL CONSTRAINTS ON EXISTING TABLES FOR MAXIMAL RESILIENCE
+ALTER TABLE public.books ALTER COLUMN file_url DROP NOT NULL;
+ALTER TABLE public.books ALTER COLUMN title DROP NOT NULL;
+ALTER TABLE public.books ALTER COLUMN author DROP NOT NULL;
+ALTER TABLE public.reading_groups ALTER COLUMN invite_code DROP NOT NULL;
+ALTER TABLE public.reading_groups ALTER COLUMN name DROP NOT NULL;
 
 -- 17. ENABLE ROW LEVEL SECURITY & POLICIES
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
