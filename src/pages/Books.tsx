@@ -50,13 +50,15 @@ export const Books: React.FC<BooksProps> = ({ user }) => {
   const ITEMS_PER_PAGE = 20;
   const [currentPage, setCurrentPage] = useState(1);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (forceRefresh = false) => {
+    if (books.length === 0) {
+      setLoading(true);
+    }
     try {
       const [bookList, catList, progressMap] = await Promise.all([
-        apiService.getBooks(),
-        apiService.getCategories(),
-        user ? apiService.getAllUserReadingProgress(user.id) : Promise.resolve(new Map()),
+        apiService.getBooks(undefined, forceRefresh),
+        apiService.getCategories(forceRefresh),
+        user ? apiService.getAllUserReadingProgress(user.id, forceRefresh) : Promise.resolve(new Map()),
       ]);
 
       setCategories(['Todas', ...catList]);

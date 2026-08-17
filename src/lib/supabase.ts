@@ -370,7 +370,30 @@ const INITIAL_REAL_BOOKS: Book[] = [
 
 // STANDALONE API HELPER FUNCTIONS FOR MAXIMAL IMPORT RESILIENCE
 
-export async function getCategories(): Promise<string[]> {
+interface CacheEntry<T> {
+  data: T;
+  timestamp: number;
+}
+
+const apiMemoryCache: Record<string, CacheEntry<any>> = {};
+const CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutos de cache em memória
+
+export function clearApiMemoryCache(prefix?: string) {
+  if (!prefix) {
+    Object.keys(apiMemoryCache).forEach((k) => delete apiMemoryCache[k]);
+  } else {
+    Object.keys(apiMemoryCache).forEach((k) => {
+      if (k.startsWith(prefix)) delete apiMemoryCache[k];
+    });
+  }
+}
+
+export async function getCategories(forceRefresh = false): Promise<string[]> {
+  const cacheKey = 'categories';
+  if (!forceRefresh && apiMemoryCache[cacheKey] && Date.now() - apiMemoryCache[cacheKey].timestamp < CACHE_TTL_MS) {
+    return apiMemoryCache[cacheKey].data;
+  }
+
   const customCats = getLocalStore<string[]>('custom_categories', []);
   const localBooks = getLocalStore<Book[]>('books', []);
   const bookCats = localBooks.map((b) => b.category).filter(Boolean);
@@ -386,6 +409,7 @@ export async function getCategories(): Promise<string[]> {
   const merged = Array.from(
     new Set([...DEFAULT_CATEGORIES, ...customCats, ...bookCats, ...remoteCats])
   );
+  apiMemoryCache[cacheKey] = { data: merged, timestamp: Date.now() };
   return merged;
 }
 
@@ -911,7 +935,12 @@ export async function removeBookFromGroup(groupId: string, bookId: string): Prom
 }
 
 // BOOKS
-export async function getBooks(groupId?: string): Promise<Book[]> {
+export async function getBooks(groupId?: string, forceRefresh = false): Promise<Book[]> {
+  const cacheKey = `books_${groupId || 'public'}`;
+  if (!forceRefresh && apiMemoryCache[cacheKey] && Date.now() - apiMemoryCache[cacheKey].timestamp < CACHE_TTL_MS) {
+    return apiMemoryCache[cacheKey].data;
+  }
+
   syncLocalGroupDataToSupabase().catch(() => { });
   const deletedIds = new Set(getLocalStore<string[]>('deleted_book_ids', []));
 
@@ -1093,6 +1122,7 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
     });
 
   resultBooks.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  apiMemoryCache[cacheKey] = { data: resultBooks, timestamp: Date.now() };
   return resultBooks;
 }
 
@@ -1141,6 +1171,7 @@ export async function addBook(bookData: Omit<Book, 'id' | 'created_at'>): Promis
     (b) => !['bk_1', 'bk_2', 'bk_3', 'bk_4'].includes(b.id)
   );
   setLocalStore('books', [newBook, ...localBooks]);
+  clearApiMemoryCache();
 
   if (bookData.category) {
     await addCategory(bookData.category);
@@ -1282,6 +1313,7 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Bo
 }
 
 export async function deleteBook(id: string): Promise<void> {
+  clearApiMemoryCache();
   const localBooks = getLocalStore<Book[]>('books', []);
   setLocalStore('books', localBooks.filter((b) => b.id !== id));
 
@@ -1426,7 +1458,12 @@ export async function addMemberToGroup(
   return member;
 }
 
-export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> {
+export async function getReadingGroups(userId: string, forceRefresh = false): Promise<ReadingGroup[]> {
+  const cacheKey = `reading_groups_${userId}`;
+  if (!forceRefresh && apiMemoryCache[cacheKey] && Date.now() - apiMemoryCache[cacheKey].timestamp < CACHE_TTL_MS) {
+    return apiMemoryCache[cacheKey].data;
+  }
+
   let dbGroups: ReadingGroup[] = [];
   try {
     syncLocalGroupDataToSupabase().catch(() => { });
@@ -1542,6 +1579,7 @@ export async function getReadingGroups(userId: string): Promise<ReadingGroup[]> 
     })
   );
 
+  apiMemoryCache[cacheKey] = { data: resultGroups, timestamp: Date.now() };
   return resultGroups;
 }
 
@@ -2019,7 +2057,12 @@ export async function getReadingProgress(bookId: string, userId: string): Promis
   return progresses.find((p) => p.book_id === bookId && p.user_id === userId) || null;
 }
 
-export async function getAllUserReadingProgress(userId: string): Promise<Map<string, ReadingProgress>> {
+export async function getAllUserReadingProgress(userId: string, forceRefresh = false): Promise<Map<string, ReadingProgress>> {
+  const cacheKey = `user_progress_${userId}`;
+  if (!forceRefresh && apiMemoryCache[cacheKey] && Date.now() - apiMemoryCache[cacheKey].timestamp < CACHE_TTL_MS) {
+    return apiMemoryCache[cacheKey].data;
+  }
+
   const map = new Map<string, ReadingProgress>();
   try {
     const { data } = await supabase
@@ -2036,6 +2079,7 @@ export async function getAllUserReadingProgress(userId: string): Promise<Map<str
     if (!map.has(p.book_id)) map.set(p.book_id, p);
   });
 
+  apiMemoryCache[cacheKey] = { data: map, timestamp: Date.now() };
   return map;
 }
 
@@ -2094,6 +2138,8 @@ export async function saveReadingProgress(
   } catch { }
 
   await recordReadingLog(userId, bookId, additionalSeconds, 1);
+  clearApiMemoryCache('user_progress');
+  clearApiMemoryCache('dashboard_stats');
   return updatedProgress;
 }
 
@@ -2422,7 +2468,12 @@ export async function calculateGoalProgress(goal: ReadingGoal, userId: string): 
 }
 
 // DASHBOARD STATS
-export async function getDashboardStats(userId: string): Promise<DashboardStats> {
+export async function getDashboardStats(userId: string, forceRefresh = false): Promise<DashboardStats> {
+  const cacheKey = `dashboard_stats_${userId}`;
+  if (!forceRefresh && apiMemoryCache[cacheKey] && Date.now() - apiMemoryCache[cacheKey].timestamp < CACHE_TTL_MS) {
+    return apiMemoryCache[cacheKey].data;
+  }
+
   const books = await getBooks();
   const localProgresses = getLocalStore<ReadingProgress[]>('progress', []);
 
@@ -2472,7 +2523,7 @@ export async function getDashboardStats(userId: string): Promise<DashboardStats>
 
   const streak = await calculateReadingStreak(userId);
 
-  return {
+  const statsObj = {
     totalBooks,
     totalReadingTimeMinutes,
     booksReadToday,
@@ -2482,6 +2533,9 @@ export async function getDashboardStats(userId: string): Promise<DashboardStats>
     totalReadingGroups: totalGroups,
     streak,
   };
+
+  apiMemoryCache[cacheKey] = { data: statsObj, timestamp: Date.now() };
+  return statsObj;
 }
 
 // CHUNKS FOR AI RAG & SEARCH ALGORITHM
