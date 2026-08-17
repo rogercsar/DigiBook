@@ -375,7 +375,17 @@ export async function getCategories(): Promise<string[]> {
   const localBooks = getLocalStore<Book[]>('books', []);
   const bookCats = localBooks.map((b) => b.category).filter(Boolean);
 
-  const merged = Array.from(new Set([...DEFAULT_CATEGORIES, ...customCats, ...bookCats]));
+  let remoteCats: string[] = [];
+  try {
+    const { data } = await supabase.from('books').select('category');
+    if (data) {
+      remoteCats = data.map((b) => b.category).filter((c): c is string => Boolean(c && c.trim() !== ''));
+    }
+  } catch { }
+
+  const merged = Array.from(
+    new Set([...DEFAULT_CATEGORIES, ...customCats, ...bookCats, ...remoteCats])
+  );
   return merged;
 }
 

@@ -100,7 +100,8 @@ export const Books: React.FC<BooksProps> = ({ user }) => {
       book.summary?.toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesCategory =
-      selectedCategory === 'Todas' || book.category === selectedCategory;
+      selectedCategory === 'Todas' ||
+      (book.category && book.category.trim().toLowerCase() === selectedCategory.trim().toLowerCase());
 
     return matchesSearch && matchesCategory;
   });
