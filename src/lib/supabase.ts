@@ -757,6 +757,10 @@ export async function uploadPDFToStorage(file: File): Promise<string> {
   return uploadFileToStorage(file, 'pdfs');
 }
 
+export async function uploadEPUBToStorage(file: File): Promise<string> {
+  return uploadFileToStorage(file, 'epubs');
+}
+
 // BOOK REVIEWS & RATINGS
 export async function getBookReviews(bookId: string): Promise<BookReview[]> {
   let dbReviews: BookReview[] = [];
@@ -1028,19 +1032,55 @@ export async function getBooks(groupId?: string): Promise<Book[]> {
     }
   }
 
-  const resultBooks = await Promise.all(
-    Array.from(bookMap.values())
-      .filter((b) => !deletedIds.has(b.id))
-      .map(async (b) => {
-        const { avg, count } = await getBookRatingSummary(b.id);
-        return {
-          ...b,
-          cover_url: (b.cover_url && b.cover_url.trim() !== '') ? b.cover_url : DEFAULT_COVER,
-          average_rating: avg,
-          total_reviews: count,
-        };
-      })
-  );
+  // Bulk fetch ratings summary in 1 single query instead of N+1 loop queries
+  const reviewsMap = new Map<string, { avg: number; count: number }>();
+  try {
+    const { data: allReviews } = await supabase.from('book_reviews').select('book_id, rating');
+    if (allReviews && allReviews.length > 0) {
+      const ratingGroups = new Map<string, number[]>();
+      for (const r of allReviews) {
+        if (!ratingGroups.has(r.book_id)) ratingGroups.set(r.book_id, []);
+        ratingGroups.get(r.book_id)!.push(r.rating);
+      }
+      for (const [bId, ratings] of ratingGroups.entries()) {
+        const sum = ratings.reduce((acc, curr) => acc + curr, 0);
+        reviewsMap.set(bId, {
+          avg: Number((sum / ratings.length).toFixed(1)),
+          count: ratings.length,
+        });
+      }
+    }
+  } catch { }
+
+  const localReviews = getLocalStore<BookReview[]>('reviews', []);
+  if (localReviews.length > 0) {
+    const localRatingGroups = new Map<string, number[]>();
+    for (const r of localReviews) {
+      if (!localRatingGroups.has(r.book_id)) localRatingGroups.set(r.book_id, []);
+      localRatingGroups.get(r.book_id)!.push(r.rating);
+    }
+    for (const [bId, ratings] of localRatingGroups.entries()) {
+      if (!reviewsMap.has(bId)) {
+        const sum = ratings.reduce((acc, curr) => acc + curr, 0);
+        reviewsMap.set(bId, {
+          avg: Number((sum / ratings.length).toFixed(1)),
+          count: ratings.length,
+        });
+      }
+    }
+  }
+
+  const resultBooks = Array.from(bookMap.values())
+    .filter((b) => !deletedIds.has(b.id))
+    .map((b) => {
+      const ratingSummary = reviewsMap.get(b.id) || { avg: 0, count: 0 };
+      return {
+        ...b,
+        cover_url: (b.cover_url && b.cover_url.trim() !== '') ? b.cover_url : DEFAULT_COVER,
+        average_rating: ratingSummary.avg,
+        total_reviews: ratingSummary.count,
+      };
+    });
 
   resultBooks.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   return resultBooks;
@@ -1969,6 +2009,26 @@ export async function getReadingProgress(bookId: string, userId: string): Promis
   return progresses.find((p) => p.book_id === bookId && p.user_id === userId) || null;
 }
 
+export async function getAllUserReadingProgress(userId: string): Promise<Map<string, ReadingProgress>> {
+  const map = new Map<string, ReadingProgress>();
+  try {
+    const { data } = await supabase
+      .from('reading_progress')
+      .select('*')
+      .eq('user_id', userId);
+    if (data) {
+      data.forEach((p) => map.set(p.book_id, p));
+    }
+  } catch { }
+
+  const localList = getLocalStore<ReadingProgress[]>('progress', []).filter((p) => p.user_id === userId);
+  localList.forEach((p) => {
+    if (!map.has(p.book_id)) map.set(p.book_id, p);
+  });
+
+  return map;
+}
+
 export async function recordReadingLog(userId: string, bookId: string, seconds: number, pages: number) {
   if (seconds <= 0) return;
   const today = new Date().toISOString().split('T')[0];
@@ -2599,6 +2659,7 @@ export const apiService = {
   updateUserProfile: updateProfile,
   uploadFileToStorage,
   uploadPDFToStorage,
+  uploadEPUBToStorage,
   uploadCoverToStorage,
   getCategories,
   addCategory,
@@ -2629,6 +2690,7 @@ export const apiService = {
   sendGroupChatMessage,
   addBookToGroup: linkBookToGroup,
   getReadingProgress,
+  getAllUserReadingProgress,
   saveReadingProgress,
   recordReadingLog,
   getHighlights,

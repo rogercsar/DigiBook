@@ -30,6 +30,7 @@ export interface Book {
   summary?: string;
   cover_url?: string;
   file_url: string;
+  file_format?: 'pdf' | 'epub';
   pages_count: number;
   estimated_read_time_min: number;
   file_size_bytes?: number;
@@ -261,4 +262,22 @@ export interface QuizResult {
   score: number;
   totalQuestions: number;
   completedAt: string;
+}
+
+export interface UploadQueueItem {
+  id: string;
+  file: File;
+  fileName: string;
+  fileSize: number;
+  format: 'pdf' | 'epub';
+  title: string;
+  author: string;
+  category: string;
+  status: 'pending' | 'parsing' | 'uploading' | 'completed' | 'error';
+  progress: number;
+  errorMsg?: string;
+  coverUrl?: string;
+  pagesCount?: number;
+  readTimeMin?: number;
+  addedAt: string;
 }

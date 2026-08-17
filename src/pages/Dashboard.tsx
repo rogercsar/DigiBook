@@ -24,19 +24,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
     async function loadData() {
       if (!user) return;
       try {
-        const [dashStats, bookList, goalList, userBadges] = await Promise.all([
+        const [dashStats, bookList, goalList, userBadges, progressMap] = await Promise.all([
           apiService.getDashboardStats(user.id),
           apiService.getBooks(),
           apiService.getReadingGoals(user.id),
           apiService.getUserBadges(user.id),
+          apiService.getAllUserReadingProgress(user.id),
         ]);
 
-        const booksWithProgress = await Promise.all(
-          bookList.map(async (b) => {
-            const progress = await apiService.getReadingProgress(b.id, user.id);
-            return { ...b, user_progress: progress || undefined };
-          })
-        );
+        const booksWithProgress = bookList.map((b) => ({
+          ...b,
+          user_progress: progressMap.get(b.id),
+        }));
 
         setStats(dashStats);
         setBooks(booksWithProgress);

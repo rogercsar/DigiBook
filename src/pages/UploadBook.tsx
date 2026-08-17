@@ -1,16 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Upload, FileText, Sparkles, AlertCircle, Clock, BookOpen, Image as ImageIcon, Plus, Check, Wand2 } from 'lucide-react';
+import { Upload, FileText, Sparkles, AlertCircle, Clock, BookOpen, Image as ImageIcon, Plus, Check, Wand2, Layers } from 'lucide-react';
 import type { BookCategory, UserProfile } from '../types';
 import { parsePDFFile, type ParsedPDF } from '../lib/pdfUtils';
+import { parseEPUBFile } from '../lib/epubUtils';
 import { apiService } from '../lib/supabase';
 import { generateAISummaryAndChapters } from '../lib/aiSearch';
+import { BatchUploadQueue } from '../components/BatchUploadQueue';
 
 interface UploadBookProps {
   user: UserProfile | null;
 }
 
 export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
+  const [uploadMode, setUploadMode] = useState<'single' | 'batch'>('single');
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -58,14 +61,17 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
 
   // Handle Drag & Drop / File Select
   const handleFileDrop = async (selectedFile: File) => {
-    if (!selectedFile || (!selectedFile.name.toLowerCase().endsWith('.pdf') && selectedFile.type !== 'application/pdf')) {
-      setErrorMsg('Por favor, selecione um arquivo válido no formato PDF (.pdf).');
+    const isPdf = selectedFile.name.toLowerCase().endsWith('.pdf') || selectedFile.type === 'application/pdf';
+    const isEpub = selectedFile.name.toLowerCase().endsWith('.epub') || selectedFile.type === 'application/epub+zip';
+
+    if (!selectedFile || (!isPdf && !isEpub)) {
+      setErrorMsg('Por favor, selecione um arquivo válido no formato PDF (.pdf) ou EPUB (.epub).');
       return;
     }
 
-    const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50MB
+    const MAX_FILE_SIZE_BYTES = 80 * 1024 * 1024; // 80MB
     if (selectedFile.size > MAX_FILE_SIZE_BYTES) {
-      setErrorMsg('O arquivo PDF excede o limite de tamanho máximo de 50MB. Por favor, selecione um arquivo menor.');
+      setErrorMsg('O arquivo excede o limite de tamanho máximo de 80MB. Por favor, selecione um arquivo menor.');
       return;
     }
 
@@ -73,14 +79,36 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
     setFile(selectedFile);
 
     // Auto-fill title from filename
-    const cleanTitle = selectedFile.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' ');
+    const cleanTitle = selectedFile.name.replace(/\.(pdf|epub)$/i, '').replace(/[-_]/g, ' ');
     setTitle(cleanTitle);
     const defaultAuthor = author.trim() || 'Autor Desconhecido';
 
-    // Parse PDF text & pages count with PDF.js local worker
+    // Parse PDF or EPUB text & pages count
     setIsParsing(true);
     try {
-      const parsed = await parsePDFFile(selectedFile);
+      let parsed: ParsedPDF;
+      if (isEpub) {
+        const parsedEpub = await parseEPUBFile(selectedFile);
+        parsed = {
+          title: parsedEpub.title,
+          author: parsedEpub.author,
+          pagesCount: parsedEpub.pagesCount,
+          estimatedReadTimeMin: parsedEpub.estimatedReadTimeMin,
+          extractedSummary: parsedEpub.extractedSummary,
+          chunks: parsedEpub.chunks,
+          rawText: parsedEpub.rawText,
+          coverDataUrl: parsedEpub.coverDataUrl,
+        };
+        if (parsedEpub.title && parsedEpub.title !== selectedFile.name) {
+          setTitle(parsedEpub.title);
+        }
+        if (parsedEpub.author) {
+          setAuthor(parsedEpub.author);
+        }
+      } else {
+        parsed = await parsePDFFile(selectedFile);
+      }
+
       setParsedData(parsed);
 
       // Auto-generate AI Executive Summary & Chapter Structure
@@ -90,14 +118,14 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
         const aiResult = await generateAISummaryAndChapters(fullExtractedText, cleanTitle, defaultAuthor);
         setSummary(aiResult.summary);
       } catch (aiErr) {
-        console.warn('Falha na geracao automatica por IA:', aiErr);
+        console.warn('Falha na geração automática por IA:', aiErr);
         setSummary(parsed.extractedSummary);
       } finally {
         setIsGeneratingAiSummary(false);
       }
 
     } catch (err) {
-      console.warn('Aviso ao extrair texto do PDF:', err);
+      console.warn('Aviso ao extrair texto do arquivo:', err);
     } finally {
       setIsParsing(false);
     }
@@ -134,7 +162,7 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file || !user) {
-      setErrorMsg('Por favor, selecione um arquivo PDF.');
+      setErrorMsg('Por favor, selecione um arquivo PDF ou EPUB.');
       return;
     }
 
@@ -142,10 +170,14 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
     setErrorMsg('');
 
     try {
-      // 1. Upload PDF file directly to Supabase storage bucket 'books-pdf'
-      const pdfPublicUrl = await apiService.uploadPDFToStorage(file);
+      const isEpub = file.name.toLowerCase().endsWith('.epub') || file.type === 'application/epub+zip';
 
-      // Final cover URL: custom cover uploaded > extracted PDF first page image > fallback
+      // 1. Upload file directly to Supabase storage
+      const filePublicUrl = isEpub
+        ? await apiService.uploadEPUBToStorage(file)
+        : await apiService.uploadPDFToStorage(file);
+
+      // Final cover URL: custom cover uploaded > extracted book first page image > fallback
       const finalCoverUrl = customCoverUrl || parsedData?.coverDataUrl || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
 
       const finalPagesCount = parsedData?.pagesCount || 1;
@@ -154,13 +186,14 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
       // 2. Add Book to Database and local storage
       const newBook = await apiService.addBook({
         user_id: user.id,
-        title: title || file.name.replace(/\.pdf$/i, ''),
+        title: title || file.name.replace(/\.(pdf|epub)$/i, ''),
         author: author || 'Autor Desconhecido',
         category: category,
         description: summary || 'Sem descrição cadastrada.',
         summary: summary || 'Sem resumo cadastrado.',
         cover_url: finalCoverUrl,
-        file_url: pdfPublicUrl,
+        file_url: filePublicUrl,
+        file_format: isEpub ? 'epub' : 'pdf',
         pages_count: finalPagesCount,
         estimated_read_time_min: finalReadTime,
         file_size_bytes: file.size,
@@ -184,8 +217,8 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
   return (
     <div className="max-w-4xl mx-auto flex flex-col gap-6 pb-12">
 
-      {/* HEADER */}
-      <div className="glass-panel p-6 rounded-3xl bg-[#131722] border border-white/10 shadow-xl flex items-center justify-between">
+      {/* HEADER WITH MODE SWITCHER */}
+      <div className="glass-panel p-6 rounded-3xl bg-[#131722] border border-white/10 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-300 p-0.5 shadow-lg shadow-amber-500/20 flex items-center justify-center">
             <div className="w-full h-full bg-[#0c0e14] rounded-[14px] flex items-center justify-center">
@@ -194,21 +227,57 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
           </div>
           <div>
             <h1 className="font-serif-title text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              Fazer Upload de Livro PDF
+              Adicionar Livros à Biblioteca
             </h1>
             <p className="text-xs text-gray-400 font-light mt-0.5">
-              Envie arquivos em formato PDF para adicionar à sua biblioteca com indexação IA.
+              Envie livros individualmente ou em lote para indexação automática por IA.
             </p>
           </div>
         </div>
+
+        {/* Tab Switcher */}
+        <div className="flex items-center gap-1.5 bg-black/40 p-1.5 rounded-2xl border border-white/10 shrink-0 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setUploadMode('single')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              uploadMode === 'single'
+                ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+            <span>Upload Único</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setUploadMode('batch')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              uploadMode === 'batch'
+                ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            <span>Fila em Lote ⚡</span>
+          </button>
+        </div>
       </div>
 
-      {errorMsg && (
-        <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
+      {uploadMode === 'batch' ? (
+        <BatchUploadQueue
+          user={user}
+          categories={categories}
+          onUploadCompleted={() => {}}
+        />
+      ) : (
+        <>
+          {errorMsg && (
+            <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-3">
+              <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
       {/* FORM & DROPZONE */}
       <form onSubmit={handleSubmit} className="flex flex-col gap-6">
@@ -224,7 +293,7 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
         >
           <input
             type="file"
-            accept="application/pdf"
+            accept=".pdf, .epub, application/pdf, application/epub+zip"
             onChange={(e) => e.target.files?.[0] && handleFileDrop(e.target.files[0])}
             className="absolute inset-0 opacity-0 cursor-pointer z-10"
           />
@@ -236,13 +305,13 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
               </div>
               <div className="flex flex-col gap-1">
                 <h3 className="font-serif-title text-base font-bold text-white">
-                  Arraste e solte seu arquivo PDF aqui
+                  Arraste e solte seu arquivo PDF ou EPUB aqui
                 </h3>
                 <p className="text-xs text-gray-400 font-light">
                   ou <span className="text-amber-400 font-semibold underline">clique para selecionar do seu computador</span>
                 </p>
               </div>
-              <span className="text-[11px] text-gray-400 font-mono">Suporta arquivos PDF de qualquer tamanho</span>
+              <span className="text-[11px] text-gray-400 font-mono">Suporta arquivos .pdf e .epub</span>
             </>
           ) : (
             <div className="flex items-center gap-4 p-4 rounded-2xl bg-black/40 border border-white/10 w-full max-w-md">
@@ -254,17 +323,17 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
                 <span className="text-[11px] text-gray-400 font-mono">{(file.size / (1024 * 1024)).toFixed(2)} MB</span>
               </div>
               <span className="text-xs text-emerald-400 font-semibold bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 shrink-0">
-                PDF Carregado
+                {file.name.toLowerCase().endsWith('.epub') ? 'EPUB Carregado' : 'PDF Carregado'}
               </span>
             </div>
           )}
         </div>
 
-        {/* PARSED PDF SUMMARY BANNER */}
+        {/* PARSED SUMMARY BANNER */}
         {isParsing ? (
           <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center gap-3">
             <div className="w-4 h-4 border-2 border-amber-400 border-t-transparent rounded-full animate-spin shrink-0" />
-            <span>Processando páginas do PDF e extraindo índice textual...</span>
+            <span>Processando capítulos da obra e extraindo índice textual...</span>
           </div>
         ) : parsedData && (
           <div className="glass-panel p-5 rounded-2xl bg-black/30 border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -279,16 +348,18 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
               <div className="flex flex-col gap-1 text-left">
                 <span className="text-xs font-bold text-white flex items-center gap-2">
                   <span>Informações Extraídas Automaticamente</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30">PDF.js Local</span>
+                  <span className="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                    {file?.name.toLowerCase().endsWith('.epub') ? 'EPUB Parser' : 'PDF.js Local'}
+                  </span>
                 </span>
                 <div className="flex items-center gap-4 text-[11px] text-gray-400 font-mono mt-0.5">
                   <span className="flex items-center gap-1">
                     <FileText className="w-3.5 h-3.5 text-amber-400" />
-                    {parsedData.pagesCount} Páginas
+                    ~{parsedData.pagesCount} Páginas
                   </span>
                   <span className="flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                    ~{Math.round(parsedData.pagesCount * 1.5)} Min de Leitura
+                    ~{parsedData.estimatedReadTimeMin} Min de Leitura
                   </span>
                 </div>
               </div>
@@ -443,6 +514,8 @@ export const UploadBook: React.FC<UploadBookProps> = ({ user }) => {
         </div>
 
       </form>
+        </>
+      )}
 
     </div>
   );

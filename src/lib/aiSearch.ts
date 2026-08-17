@@ -92,9 +92,10 @@ export async function performAISearch(
   }));
 
   const geminiApiKey = import.meta.env.VITE_GEMINI_API_KEY;
+  const isGeminiKeyValid = geminiApiKey && geminiApiKey.startsWith('AIzaSy');
 
-  // 1. If Gemini API Key is available, call Gemini AI models with RAG context
-  if (geminiApiKey && geminiApiKey.trim() !== '') {
+  // 1. If a valid Gemini API Key is available, call Gemini AI models with RAG context
+  if (isGeminiKeyValid) {
     const contextText = selectedMatches
       .map((m) => `[Página ${m.chunk.page_number}]: "${m.chunk.content}"`)
       .join('\n\n');
@@ -278,8 +279,9 @@ export async function generateAISummaryAndChapters(
 
   const sampleForAI = cleanedText.substring(0, 8000);
   const geminiApiKey = import.meta.env.VITE_GEMINI_API_KEY;
+  const isGeminiKeyValid = geminiApiKey && geminiApiKey.startsWith('AIzaSy');
 
-  if (geminiApiKey && geminiApiKey.trim() !== '') {
+  if (isGeminiKeyValid) {
     const prompt = `Você é um editor sênior e analista literário da plataforma DigiBook.
 Analise o conteúdo real extraído do livro "${title}" do autor "${author}":
 

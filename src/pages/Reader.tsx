@@ -10,6 +10,7 @@ import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { Book, UserProfile, BookHighlight, BookNote } from '../types';
 import { apiService } from '../lib/supabase';
 import { formatReadingTime } from '../lib/pdfUtils';
+import { parseEPUBFromUrl, parseEPUBArrayBuffer, type ParsedEPUB } from '../lib/epubUtils';
 import confetti from 'canvas-confetti';
 import { CertificateModal } from '../components/CertificateModal';
 import { AudiobookPlayer } from '../components/AudiobookPlayer';
@@ -36,6 +37,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
 
   const [book, setBook] = useState<Book | null>(null);
   const [pdfDoc, setPdfDoc] = useState<any>(null);
+  const [epubData, setEpubData] = useState<ParsedEPUB | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [scale, setScale] = useState(1.4);
@@ -88,7 +90,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     }
   }, [user]);
 
-  // 1. Fetch Book & Load PDF Document
+  // 1. Fetch Book & Load PDF or EPUB Document
   useEffect(() => {
     async function initReader() {
       if (!id || !user) return;
@@ -115,28 +117,47 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
         loadHighlightsAndNotes(fetchedBook.id, user.id);
 
         if (!fetchedBook.file_url) {
-          setRenderError('Endereço do PDF não encontrado.');
+          setRenderError('Endereço do arquivo do livro não encontrado.');
           return;
         }
 
-        // Robust PDF loading
-        let loadingTask;
-        if (fetchedBook.file_url.startsWith('data:')) {
-          const base64 = fetchedBook.file_url.split(',')[1];
-          const raw = atob(base64);
-          const array = new Uint8Array(raw.length);
-          for (let i = 0; i < raw.length; i++) array[i] = raw.charCodeAt(i);
-          loadingTask = pdfjsLib.getDocument({ data: array.buffer });
-        } else {
-          loadingTask = pdfjsLib.getDocument({ url: fetchedBook.file_url } as any);
-        }
+        const isEpub = fetchedBook.file_format === 'epub' ||
+                       fetchedBook.file_url.toLowerCase().includes('.epub') ||
+                       fetchedBook.file_url.startsWith('data:application/epub');
 
-        const doc = await loadingTask.promise;
-        setPdfDoc(doc);
-        setTotalPages(doc.numPages);
+        if (isEpub) {
+          let parsedEpub: ParsedEPUB;
+          if (fetchedBook.file_url.startsWith('data:')) {
+            const base64 = fetchedBook.file_url.split(',')[1];
+            const raw = atob(base64);
+            const array = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) array[i] = raw.charCodeAt(i);
+            parsedEpub = await parseEPUBArrayBuffer(array.buffer, fetchedBook.title);
+          } else {
+            parsedEpub = await parseEPUBFromUrl(fetchedBook.file_url);
+          }
+          setEpubData(parsedEpub);
+          setTotalPages(parsedEpub.pagesCount || parsedEpub.chunks.length || 1);
+        } else {
+          // Robust PDF loading
+          let loadingTask;
+          if (fetchedBook.file_url.startsWith('data:')) {
+            const base64 = fetchedBook.file_url.split(',')[1];
+            const raw = atob(base64);
+            const array = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) array[i] = raw.charCodeAt(i);
+            loadingTask = pdfjsLib.getDocument({ data: array.buffer });
+          } else {
+            loadingTask = pdfjsLib.getDocument({ url: fetchedBook.file_url } as any);
+          }
+
+          const doc = await loadingTask.promise;
+          setPdfDoc(doc);
+          setTotalPages(doc.numPages);
+        }
       } catch (err: any) {
-        console.error('Error loading PDF document:', err);
-        setRenderError('Não foi possível carregar o arquivo PDF. Verifique o arquivo enviado.');
+        console.error('Error loading book document:', err);
+        setRenderError('Não foi possível carregar o arquivo do livro. Verifique o arquivo enviado.');
       } finally {
         setIsLoading(false);
       }
@@ -150,8 +171,33 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
     apiService.getNotes(bId, uId).then((ntList) => setNotes(ntList)).catch(() => {});
   };
 
-  // 2. Render Canvas Page & Extract Text Items Layer
+  // 2. Render Page Content (PDF Canvas or EPUB Text Chunks)
   useEffect(() => {
+    if (epubData) {
+      const currentChunk = epubData.chunks.find((c) => c.page_number === currentPage) || epubData.chunks[currentPage - 1];
+      if (currentChunk && currentChunk.content) {
+        const fullText = currentChunk.content;
+        const sentences = fullText.split('. ');
+        const blocks: string[] = [];
+        let currentBlock = '';
+
+        for (let i = 0; i < sentences.length; i++) {
+          const sentence = sentences[i] + (i < sentences.length - 1 ? '.' : '');
+          currentBlock += (currentBlock ? ' ' : '') + sentence;
+          if (currentBlock.length >= 260 || i === sentences.length - 1) {
+            blocks.push(currentBlock);
+            currentBlock = '';
+          }
+        }
+
+        setPageParagraphs(blocks.length > 0 ? blocks : [fullText]);
+      } else if (epubData.chapters && epubData.chapters[currentPage - 1]) {
+        const chText = epubData.chapters[currentPage - 1].text;
+        setPageParagraphs([chText]);
+      }
+      return;
+    }
+
     if (!pdfDoc) return;
 
     let isSubscribed = true;
@@ -238,7 +284,7 @@ export const Reader: React.FC<ReaderProps> = ({ user }) => {
         renderTaskRef.current.cancel();
       }
     };
-  }, [pdfDoc, currentPage, scale, viewMode]);
+  }, [pdfDoc, epubData, currentPage, scale, viewMode]);
 
   // 3. Timer for Reading Seconds
   useEffect(() => {
