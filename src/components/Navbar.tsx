@@ -23,7 +23,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user, onLogout }) => {
           <span className="font-serif-title text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-1">
             Di<span className="text-amber-400">Book</span>
           </span>
-          <span className="text-[10px] text-gray-400 -mt-1 font-light hidden sm:inline">Leitura PDF & IA</span>
+          <span className="text-[10px] text-gray-400 -mt-1 font-light hidden sm:inline">Leitura com IA</span>
         </div>
       </Link>
 
