@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { MobileNav } from './components/MobileNav';
+import { LandingPage } from './pages/LandingPage';
 import { Login } from './pages/Login';
 import { ResetPassword } from './pages/ResetPassword';
 import { Dashboard } from './pages/Dashboard';
@@ -72,10 +73,28 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         
+        {/* LANDING PAGE (ROOT ROUTE FOR UNAUTHENTICATED VISITORS) */}
+        <Route
+          path="/"
+          element={
+            user && !isRecoveryMode ? (
+              <Navigate to="/dashboard" replace />
+            ) : (
+              <LandingPage />
+            )
+          }
+        />
+
         {/* PUBLIC AUTH ROUTES */}
         <Route
           path="/login"
-          element={<Login onLoginSuccess={(u) => setUser(u)} />}
+          element={
+            user && !isRecoveryMode ? (
+              <Navigate to="/dashboard" replace />
+            ) : (
+              <Login onLoginSuccess={(u) => setUser(u)} />
+            )
+          }
         />
         <Route
           path="/reset-password"
@@ -121,7 +140,6 @@ export default function App() {
                   {/* Main Page Content with Margin Offset for Fixed Sidebar */}
                   <main className="flex-1 md:ml-64 px-1 sm:px-4 md:px-6 py-1 sm:py-2 overflow-x-hidden w-full">
                     <Routes>
-                      <Route path="/" element={<Navigate to="/dashboard" replace />} />
                       <Route path="/dashboard" element={<Dashboard user={user} />} />
                       <Route path="/books" element={<Books user={user} />} />
                       <Route path="/books/:id" element={<BookDetail user={user} />} />
@@ -141,6 +159,7 @@ export default function App() {
                           />
                         }
                       />
+                      <Route path="*" element={<Navigate to="/dashboard" replace />} />
                     </Routes>
                   </main>
                 </div>
@@ -149,7 +168,7 @@ export default function App() {
                 <MobileNav />
               </div>
             ) : (
-              <Navigate to="/login" replace />
+              <Navigate to="/" replace />
             )
           }
         />

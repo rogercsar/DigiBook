@@ -37,6 +37,8 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
     ) {
       setAuthMode('reset_password');
       sessionStorage.setItem('dibook_recovery_mode', 'true');
+    } else if (search.includes('mode=register') || search.includes('mode=signup')) {
+      setAuthMode('register');
     }
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
@@ -115,6 +117,18 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
 
       <div className="w-full max-w-md relative z-10">
         
+        {/* BACK TO LANDING PAGE BUTTON */}
+        <div className="flex justify-start mb-4">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex items-center gap-2 text-xs font-medium text-gray-400 hover:text-amber-400 transition-colors bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded-lg border border-white/10"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Voltar para a página inicial
+          </button>
+        </div>
+
         {/* BRAND HEADER */}
         <div className="flex flex-col items-center text-center mb-8">
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-300 p-0.5 shadow-xl shadow-amber-500/20 mb-4">

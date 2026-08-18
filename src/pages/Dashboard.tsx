@@ -74,12 +74,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
                 <Sparkles className="w-3.5 h-3.5" />
                 Visão Geral de Desempenho
               </span>
-
-              {/* STREAK BADGE */}
-              <div className="flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold shadow-md animate-pulse">
-                <Flame className="w-4 h-4 text-orange-400" />
-                <span>{streak?.currentStreak || 0} {streak?.currentStreak === 1 ? 'Dia de Ofensiva' : 'Dias de Ofensiva'} 🔥</span>
-              </div>
             </div>
 
             <h1 className="font-serif-title text-3xl md:text-4xl font-bold text-white">
