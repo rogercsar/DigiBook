@@ -72,7 +72,7 @@ export const LandingPage: React.FC = () => {
               className="relative group overflow-hidden px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-black font-semibold text-sm shadow-lg shadow-amber-500/25 hover:shadow-amber-500/40 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
             >
               <span className="relative z-10 flex items-center gap-2">
-                Criar Conta Grátis
+                Testar 14 Dias Grátis
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </span>
               <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300" />
@@ -109,7 +109,7 @@ export const LandingPage: React.FC = () => {
                 onClick={() => { setMobileMenuOpen(false); navigate('/login?mode=register'); }}
                 className="w-full py-2.5 text-center font-semibold text-black bg-gradient-to-r from-amber-500 to-amber-600 rounded-xl shadow-lg shadow-amber-500/20"
               >
-                Criar Conta Grátis
+                Testar 14 Dias Grátis
               </button>
             </div>
           </div>
@@ -132,10 +132,10 @@ export const LandingPage: React.FC = () => {
             <div className="lg:col-span-7 text-center lg:text-left space-y-6">
 
               {/* Pill Badge */}
-              {/* <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs sm:text-sm font-medium backdrop-blur-md">
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs sm:text-sm font-medium backdrop-blur-md">
                 <Sparkles className="w-4 h-4 text-amber-400" />
-                <span>A Nova Era da Leitura Digital & Social</span>
-              </div> */}
+                <span>14 Dias de Teste Grátis sem Compromisso</span>
+              </div>
 
               {/* Main Title */}
               <h1 className="font-serif-title text-4xl sm:text-6xl lg:text-6xl font-extrabold text-white tracking-tight leading-[1.1]">
@@ -155,7 +155,7 @@ export const LandingPage: React.FC = () => {
                   onClick={() => navigate('/login?mode=register')}
                   className="w-full sm:w-auto px-8 py-4 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 bg-[length:200%_auto] hover:bg-right text-black font-bold text-base shadow-xl shadow-amber-500/30 hover:shadow-amber-500/50 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 flex items-center justify-center gap-3"
                 >
-                  <span>Começar Grátis Agora</span>
+                  <span>Testar 14 Dias Grátis</span>
                   <ArrowRight className="w-5 h-5" />
                 </button>
 
@@ -172,11 +172,11 @@ export const LandingPage: React.FC = () => {
               <div className="pt-6 flex flex-wrap items-center justify-center lg:justify-start gap-6 text-xs sm:text-sm text-gray-400 font-medium">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>Sem cartão de crédito necessário</span>
+                  <span>Sem cartão de crédito inicial</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>100% Gratuito para começar</span>
+                  <span>14 Dias de Acesso Total</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -736,9 +736,9 @@ export const LandingPage: React.FC = () => {
               <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center font-serif-title font-extrabold text-amber-400 text-xl">
                 01
               </div>
-              <h3 className="font-serif-title text-xl font-bold text-white">Crie sua Conta Grátis</h3>
+              <h3 className="font-serif-title text-xl font-bold text-white">Teste 14 Dias Grátis</h3>
               <p className="text-gray-400 text-sm leading-relaxed">
-                Cadastre-se em 30 segundos utilizando seu e-mail. Não solicitamos cartão de crédito.
+                Cadastre-se em 30 segundos e aproveite 14 dias de acesso completo sem necessidade de cartão imediato.
               </p>
             </div>
 
@@ -879,7 +879,7 @@ export const LandingPage: React.FC = () => {
               Escolha o plano ideal para a sua leitura
             </h2>
             <p className="text-gray-400 text-sm sm:text-base">
-              Comece 100% grátis e faça o upgrade quando quiser alavancar ainda mais a sua experiência.
+              Experimente qualquer plano por <strong className="text-amber-400">14 dias totalmente grátis</strong>, sem necessidade de cartão de crédito inicial.
             </p>
 
             {/* Toggle Annual/Monthly */}
@@ -907,13 +907,18 @@ export const LandingPage: React.FC = () => {
             {/* Plan 1: Básico */}
             <div className="p-8 rounded-3xl bg-[#131722] border border-white/10 flex flex-col justify-between space-y-6">
               <div className="space-y-4">
-                <h3 className="font-serif-title text-2xl font-bold text-white">Básico</h3>
+                <div className="flex items-center justify-between">
+                  <h3 className="font-serif-title text-2xl font-bold text-white">Básico</h3>
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[10px] font-bold">
+                    14 Dias Grátis
+                  </span>
+                </div>
                 <p className="text-xs text-gray-400">Ideal para iniciar sua jornada de leitura digital.</p>
                 <div className="pt-2">
                   <span className="text-4xl font-extrabold text-white font-serif-title">
                     {billingCycle === 'annual' ? 'R$ 6,39' : 'R$ 7,99'}
                   </span>
-                  <span className="text-gray-400 text-xs"> / mês</span>
+                  <span className="text-gray-400 text-xs"> / mês após o teste</span>
                 </div>
                 <ul className="space-y-3 pt-4 text-xs sm:text-sm text-gray-300 border-t border-white/5">
                   <li className="flex items-center gap-3"><CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Upload de até 10 livros (PDF/EPUB)</li>
@@ -928,14 +933,14 @@ export const LandingPage: React.FC = () => {
                 onClick={() => navigate('/login?mode=register')}
                 className="w-full py-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-sm border border-white/10 transition-colors"
               >
-                Começar Plano Básico
+                Testar Básico por 14 Dias Grátis
               </button>
             </div>
 
             {/* Plan 2: Pro Literário (Featured) */}
             <div className="p-8 rounded-3xl bg-gradient-to-b from-[#1c2232] to-[#131722] border-2 border-amber-500/50 flex flex-col justify-between space-y-6 relative shadow-2xl shadow-amber-500/10">
               <div className="absolute -top-4 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-gradient-to-r from-amber-500 to-amber-400 text-black text-xs font-bold tracking-wide uppercase shadow-md">
-                Mais Popular
+                Mais Popular • 14 Dias Grátis
               </div>
 
               <div className="space-y-4 pt-2">
@@ -945,7 +950,7 @@ export const LandingPage: React.FC = () => {
                   <span className="text-4xl font-extrabold text-amber-400 font-serif-title">
                     {billingCycle === 'annual' ? 'R$ 12,79' : 'R$ 15,99'}
                   </span>
-                  <span className="text-gray-400 text-xs"> / mês</span>
+                  <span className="text-gray-400 text-xs"> / mês após o teste</span>
                 </div>
                 <ul className="space-y-3 pt-4 text-xs sm:text-sm text-gray-300 border-t border-white/10">
                   <li className="flex items-center gap-3"><CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Acervo e uploads ilimitados</li>
@@ -960,20 +965,25 @@ export const LandingPage: React.FC = () => {
                 onClick={() => navigate('/login?mode=register')}
                 className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-black font-bold text-sm shadow-lg shadow-amber-500/25 hover:shadow-amber-500/40 hover:scale-[1.01] transition-all"
               >
-                Assinar Pro Literário
+                Testar Pro por 14 Dias Grátis
               </button>
             </div>
 
             {/* Plan 3: Comunidade & Clube */}
             <div className="p-8 rounded-3xl bg-[#131722] border border-white/10 flex flex-col justify-between space-y-6">
               <div className="space-y-4">
-                <h3 className="font-serif-title text-2xl font-bold text-white">Comunidade & Clube</h3>
+                <div className="flex items-center justify-between">
+                  <h3 className="font-serif-title text-2xl font-bold text-white">Comunidade & Clube</h3>
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[10px] font-bold">
+                    14 Dias Grátis
+                  </span>
+                </div>
                 <p className="text-xs text-gray-400">Para criadores e líderes de clubes de leitura.</p>
                 <div className="pt-2">
                   <span className="text-4xl font-extrabold text-white font-serif-title">
                     {billingCycle === 'annual' ? 'R$ 18,99' : 'R$ 23,99'}
                   </span>
-                  <span className="text-gray-400 text-xs"> / mês</span>
+                  <span className="text-gray-400 text-xs"> / mês após o teste</span>
                 </div>
                 <ul className="space-y-3 pt-4 text-xs sm:text-sm text-gray-300 border-t border-white/5">
                   <li className="flex items-center gap-3"><CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Tudo do Plano Pro Literário</li>
@@ -987,7 +997,7 @@ export const LandingPage: React.FC = () => {
                 onClick={() => navigate('/login?mode=register')}
                 className="w-full py-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-sm border border-white/10 transition-colors"
               >
-                Começar Plano Clube
+                Testar Clube por 14 Dias Grátis
               </button>
             </div>
 
@@ -1013,8 +1023,8 @@ export const LandingPage: React.FC = () => {
 
             {[
               {
-                q: "O DigiBook é realmente gratuito para usar?",
-                a: "Sim! Você pode criar sua conta sem pagar nada e ter acesso ao leitor de livros em PDF/EPUB, controle de metas diárias e participação em clubes de leitura no plano gratuito."
+                q: "Como funciona o período de teste grátis de 14 dias?",
+                a: "Ao criar sua conta, você recebe automaticamente 14 dias de teste completo em qualquer plano sem precisar cadastrar cartão de crédito imediatamente."
               },
               {
                 q: "Quais formatos de arquivos posso fazer upload?",
@@ -1083,7 +1093,7 @@ export const LandingPage: React.FC = () => {
                   onClick={() => navigate('/login?mode=register')}
                   className="px-8 py-4 rounded-xl bg-black text-white font-bold text-base shadow-xl hover:bg-gray-900 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-3"
                 >
-                  <span>Criar Minha Conta Grátis</span>
+                  <span>Testar 14 Dias Grátis Agora</span>
                   <ArrowRight className="w-5 h-5" />
                 </button>
               </div>
