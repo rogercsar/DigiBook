@@ -22,7 +22,7 @@ export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeTourTab, setActiveTourTab] = useState<'reader' | 'groups' | 'ai' | 'analytics'>('reader');
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('annual');
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
   const toggleFaq = (index: number) => {
@@ -132,10 +132,10 @@ export const LandingPage: React.FC = () => {
             <div className="lg:col-span-7 text-center lg:text-left space-y-6">
 
               {/* Pill Badge */}
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs sm:text-sm font-medium backdrop-blur-md">
+              {/*<div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs sm:text-sm font-medium backdrop-blur-md">
                 <Sparkles className="w-4 h-4 text-amber-400" />
                 <span>14 Dias de Teste Grátis sem Compromisso</span>
-              </div>
+              </div>*/}
 
               {/* Main Title */}
               <h1 className="font-serif-title text-4xl sm:text-6xl lg:text-6xl font-extrabold text-white tracking-tight leading-[1.1]">
