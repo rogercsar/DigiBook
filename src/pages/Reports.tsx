@@ -49,17 +49,16 @@ export const Reports: React.FC<ReportsProps> = ({ user }) => {
     async function loadReportData() {
       if (!user) return;
       try {
-        const [dashStats, bookList] = await Promise.all([
+        const [dashStats, bookList, progressMap] = await Promise.all([
           apiService.getDashboardStats(user.id),
           apiService.getBooks(),
+          apiService.getAllUserReadingProgress(user.id),
         ]);
 
-        const booksWithProgress = await Promise.all(
-          bookList.map(async (b) => {
-            const progress = await apiService.getReadingProgress(b.id, user.id);
-            return { ...b, user_progress: progress || undefined };
-          })
-        );
+        const booksWithProgress = bookList.map((b) => ({
+          ...b,
+          user_progress: progressMap.get(b.id) || undefined,
+        }));
 
         setStats(dashStats);
         setBooks(booksWithProgress);

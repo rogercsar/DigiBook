@@ -65,17 +65,19 @@ export const Profile: React.FC<ProfileProps> = ({ user, onUpdateUser, onLogout }
         .catch(console.error)
         .finally(() => setIsLoadingGroups(false));
 
-      // Fetch user's completed books for Certificates section
-      apiService.getBooks().then(async (allBooks) => {
-        const completed: Book[] = [];
-        for (const book of allBooks) {
-          const prog = await apiService.getReadingProgress(book.id, user.id);
-          if (prog && (prog.is_completed || prog.current_page >= book.pages_count)) {
-            completed.push(book);
-          }
-        }
-        setCompletedBooks(completed);
-      }).catch(console.error);
+      // Fetch user's completed books for Certificates section using batch progress map
+      Promise.all([
+        apiService.getBooks(),
+        apiService.getAllUserReadingProgress(user.id),
+      ])
+        .then(([allBooks, progressMap]) => {
+          const completed = allBooks.filter((book) => {
+            const prog = progressMap.get(book.id);
+            return prog && (prog.is_completed || prog.current_page >= book.pages_count);
+          });
+          setCompletedBooks(completed);
+        })
+        .catch(console.error);
     }
   }, [user]);
 
