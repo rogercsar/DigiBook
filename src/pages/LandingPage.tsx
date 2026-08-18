@@ -916,7 +916,7 @@ export const LandingPage: React.FC = () => {
                 <p className="text-xs text-gray-400">Ideal para iniciar sua jornada de leitura digital.</p>
                 <div className="pt-2">
                   <span className="text-4xl font-extrabold text-white font-serif-title">
-                    {billingCycle === 'annual' ? 'R$ 6,39' : 'R$ 7,99'}
+                    {billingCycle === 'annual' ? 'R$ 7,99' : 'R$ 9,99'}
                   </span>
                   <span className="text-gray-400 text-xs"> / mês após o teste</span>
                 </div>
@@ -948,7 +948,7 @@ export const LandingPage: React.FC = () => {
                 <p className="text-xs text-gray-400">Para leitores assíduos que buscam o máximo desempenho.</p>
                 <div className="pt-2">
                   <span className="text-4xl font-extrabold text-amber-400 font-serif-title">
-                    {billingCycle === 'annual' ? 'R$ 12,79' : 'R$ 15,99'}
+                    {billingCycle === 'annual' ? 'R$ 15,19' : 'R$ 18,99'}
                   </span>
                   <span className="text-gray-400 text-xs"> / mês após o teste</span>
                 </div>
@@ -981,7 +981,7 @@ export const LandingPage: React.FC = () => {
                 <p className="text-xs text-gray-400">Para criadores e líderes de clubes de leitura.</p>
                 <div className="pt-2">
                   <span className="text-4xl font-extrabold text-white font-serif-title">
-                    {billingCycle === 'annual' ? 'R$ 18,99' : 'R$ 23,99'}
+                    {billingCycle === 'annual' ? 'R$ 23,99' : 'R$ 29,99'}
                   </span>
                   <span className="text-gray-400 text-xs"> / mês após o teste</span>
                 </div>
