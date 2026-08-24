@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Clock, Sparkles, TrendingUp, BookCheck, ArrowRight, Play, Flame, Users, Target, CheckCircle, ChevronRight } from 'lucide-react';
+import { BookOpen, Clock, Sparkles, TrendingUp, BookCheck, ArrowRight, Play, Flame, Users, Target, CheckCircle, ChevronRight, History, RotateCcw } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { Trophy } from 'lucide-react';
 import { StatCard } from '../components/StatCard';
@@ -19,6 +19,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
   const [goals, setGoals] = useState<ReadingGoal[]>([]);
   const [unlockedBadges, setUnlockedBadges] = useState<string[]>([]);
   const [showBadgesModal, setShowBadgesModal] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
 
   useEffect(() => {
     async function loadData() {
@@ -61,6 +62,44 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
   const recentBooks = books.slice(0, 3);
   const inProgressBook = books.find((b) => b.user_progress && !b.user_progress.is_completed);
   const streak = stats?.streak;
+
+  // Format relative last read date
+  const formatLastRead = (dateString?: string): string => {
+    if (!dateString) return 'Leitura recente';
+    try {
+      const date = new Date(dateString);
+      const now = new Date();
+      const diffMs = now.getTime() - date.getTime();
+      const diffMin = Math.floor(diffMs / (1000 * 60));
+      const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+      const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+      if (diffMin < 2) return 'Agora mesmo';
+      if (diffMin < 60) return `Há ${diffMin} min`;
+      if (diffHours < 24) return `Há ${diffHours} ${diffHours === 1 ? 'hora' : 'horas'}`;
+      if (diffDays === 1) return 'Ontem';
+      if (diffDays < 7) return `Há ${diffDays} dias`;
+
+      return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    } catch {
+      return 'Recente';
+    }
+  };
+
+  // Accessed Books History sorted by most recently read
+  const accessedBooks = books
+    .filter((b) => b.user_progress && (b.user_progress.current_page > 0 || b.user_progress.last_read_at))
+    .sort((a, b) => {
+      const timeA = a.user_progress?.last_read_at ? new Date(a.user_progress.last_read_at).getTime() : 0;
+      const timeB = b.user_progress?.last_read_at ? new Date(b.user_progress.last_read_at).getTime() : 0;
+      return timeB - timeA;
+    });
+
+  const filteredHistory = accessedBooks.filter((b) => {
+    if (historyFilter === 'in_progress') return !b.user_progress?.is_completed;
+    if (historyFilter === 'completed') return b.user_progress?.is_completed;
+    return true;
+  });
 
   return (
     <div className="flex flex-col gap-8 pb-12">
@@ -244,6 +283,191 @@ export const Dashboard: React.FC<DashboardProps> = ({ user }) => {
           )}
         </div>
 
+      </div>
+
+      {/* HISTÓRICO DE LIVROS ACESSADOS & AONDE PAROU */}
+      <div className="p-6 sm:p-8 rounded-3xl glass-panel bg-[#131722] border border-white/10 flex flex-col gap-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 shrink-0">
+              <History className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="font-serif-title text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
+                Histórico de Livros Acessados
+              </h2>
+              <p className="text-xs text-gray-400 font-light mt-0.5">
+                Veja todas as obras que você já leu ou está lendo, e saiba exatamente em qual página parou.
+              </p>
+            </div>
+          </div>
+
+          {/* FILTER TABS */}
+          <div className="flex items-center p-1 rounded-2xl bg-black/40 border border-white/10 self-start sm:self-auto shrink-0">
+            <button
+              onClick={() => setHistoryFilter('all')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                historyFilter === 'all'
+                  ? 'bg-amber-500 text-black shadow-md'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              Todos ({accessedBooks.length})
+            </button>
+            <button
+              onClick={() => setHistoryFilter('in_progress')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                historyFilter === 'in_progress'
+                  ? 'bg-amber-500 text-black shadow-md'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              Em Leitura ({accessedBooks.filter((b) => !b.user_progress?.is_completed).length})
+            </button>
+            <button
+              onClick={() => setHistoryFilter('completed')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                historyFilter === 'completed'
+                  ? 'bg-amber-500 text-black shadow-md'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              Concluídos ({accessedBooks.filter((b) => b.user_progress?.is_completed).length})
+            </button>
+          </div>
+        </div>
+
+        {/* CARDS GRID OR EMPTY STATE */}
+        {filteredHistory.length === 0 ? (
+          <div className="p-8 rounded-2xl bg-black/30 border border-white/5 text-center flex flex-col items-center gap-3">
+            <History className="w-10 h-10 text-gray-500" />
+            <p className="text-sm text-gray-300 font-medium">
+              {accessedBooks.length === 0
+                ? 'Você ainda não acessou nenhum livro para leitura.'
+                : 'Nenhum livro encontrado para este filtro.'}
+            </p>
+            <p className="text-xs text-gray-500 max-w-md">
+              Explore o acervo público ou envie seus livros em PDF para registrar seu progresso de leitura em tempo real.
+            </p>
+            <Link
+              to="/books"
+              className="mt-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black text-xs font-bold transition-all shadow-lg shadow-amber-500/20"
+            >
+              Explorar Biblioteca
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredHistory.map((book) => {
+              const prog = book.user_progress;
+              const currentPage = prog?.current_page || 1;
+              const totalPages = book.pages_count || 1;
+              const pct = Math.min(100, Math.round((currentPage / totalPages) * 100));
+              const isDone = prog?.is_completed || currentPage >= totalPages;
+
+              return (
+                <div
+                  key={book.id}
+                  className="p-5 rounded-2xl bg-black/40 border border-white/10 flex flex-col justify-between gap-4 hover:border-amber-500/30 transition-all duration-200 shadow-lg group"
+                >
+                  <div className="flex items-start gap-4">
+                    <div className="relative shrink-0">
+                      <img
+                        src={
+                          book.cover_url ||
+                          'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80'
+                        }
+                        alt={book.title}
+                        className="w-16 h-22 object-cover rounded-xl shadow-md border border-white/10 group-hover:scale-105 transition-transform"
+                      />
+                      {isDone && (
+                        <div className="absolute -top-2 -right-2 bg-emerald-500 text-black p-1 rounded-full shadow-md">
+                          <CheckCircle className="w-3.5 h-3.5" />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col min-w-0 flex-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 truncate">
+                        {book.category || 'Geral'}
+                      </span>
+                      <h3 className="font-serif-title text-base font-bold text-white line-clamp-1 group-hover:text-amber-300 transition-colors mt-0.5">
+                        {book.title}
+                      </h3>
+                      <p className="text-xs text-gray-400 line-clamp-1">{book.author}</p>
+
+                      <div className="mt-2 flex items-center gap-2">
+                        {isDone ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1">
+                            <CheckCircle className="w-3 h-3 text-emerald-400" />
+                            Concluído
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold flex items-center gap-1">
+                            <BookOpen className="w-3 h-3 text-amber-400" />
+                            Em Leitura
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* PAROU EM (PAGE PROGRESS) */}
+                  <div className="p-3 rounded-xl bg-black/30 border border-white/5 flex flex-col gap-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-gray-400 font-medium">Aonde Parou:</span>
+                      <span className="font-mono text-amber-300 font-bold">
+                        Página {currentPage} de {totalPages} ({pct}%)
+                      </span>
+                    </div>
+
+                    {/* Progress Bar */}
+                    <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          isDone
+                            ? 'bg-emerald-400'
+                            : 'bg-gradient-to-r from-amber-500 to-amber-400'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[10px] text-gray-500 font-light mt-0.5">
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-gray-400" />
+                        Último acesso:
+                      </span>
+                      <span className="font-mono">{formatLastRead(prog?.last_read_at)}</span>
+                    </div>
+                  </div>
+
+                  {/* ACTION BUTTON */}
+                  <Link
+                    to={`/read/${book.id}`}
+                    className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md ${
+                      isDone
+                        ? 'bg-white/10 hover:bg-white/20 text-white border border-white/10'
+                        : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black shadow-amber-500/20'
+                    }`}
+                  >
+                    {isDone ? (
+                      <>
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Reeler Obra</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5 fill-black text-black" />
+                        <span>Continuar Leitura</span>
+                      </>
+                    )}
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* READING GOALS PROGRESS SECTION */}
